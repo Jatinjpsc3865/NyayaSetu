@@ -180,10 +180,14 @@ export const VernacularBreakdown: React.FC<VernacularBreakdownProps> = ({
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
         {/* Card 1: What This Document Is */}
         <div
-          onMouseEnter={() => onHighlightBbox(vernacular.whatIsThis.bboxIds)}
-          onMouseLeave={() => onHighlightBbox([])}
-          onClick={() => onHighlightBbox(vernacular.whatIsThis.bboxIds)}
-          className={`cursor-pointer bg-white rounded-2xl border-2 p-4 transition-all shadow-sm ${
+          onClick={() =>
+            onHighlightBbox(
+              isCardActive(vernacular.whatIsThis.bboxIds)
+                ? []
+                : vernacular.whatIsThis.bboxIds
+            )
+          }
+          className={`cursor-pointer bg-white rounded-2xl border-2 p-4 transition-colors shadow-sm ${
             isCardActive(vernacular.whatIsThis.bboxIds)
               ? 'border-[#0F172A] ring-2 ring-slate-900/15 shadow-md'
               : 'border-slate-200 hover:border-slate-400'
@@ -215,10 +219,14 @@ export const VernacularBreakdown: React.FC<VernacularBreakdownProps> = ({
 
         {/* Card 2: Amount & Audit Breakdown */}
         <div
-          onMouseEnter={() => onHighlightBbox(vernacular.amountAndAudit.bboxIds)}
-          onMouseLeave={() => onHighlightBbox([])}
-          onClick={() => onHighlightBbox(vernacular.amountAndAudit.bboxIds)}
-          className={`cursor-pointer bg-white rounded-2xl border-2 p-4 transition-all shadow-sm ${
+          onClick={() =>
+            onHighlightBbox(
+              isCardActive(vernacular.amountAndAudit.bboxIds)
+                ? []
+                : vernacular.amountAndAudit.bboxIds
+            )
+          }
+          className={`cursor-pointer bg-white rounded-2xl border-2 p-4 transition-colors shadow-sm ${
             isCardActive(vernacular.amountAndAudit.bboxIds)
               ? 'border-[#DC2626] ring-2 ring-red-500/15 shadow-md'
               : 'border-slate-200 hover:border-red-300'
@@ -255,10 +263,14 @@ export const VernacularBreakdown: React.FC<VernacularBreakdownProps> = ({
 
         {/* Card 3: Hard Deadline & Grace Window */}
         <div
-          onMouseEnter={() => onHighlightBbox(vernacular.deadlineAndGrace.bboxIds)}
-          onMouseLeave={() => onHighlightBbox([])}
-          onClick={() => onHighlightBbox(vernacular.deadlineAndGrace.bboxIds)}
-          className={`cursor-pointer bg-white rounded-2xl border-2 p-4 transition-all shadow-sm ${
+          onClick={() =>
+            onHighlightBbox(
+              isCardActive(vernacular.deadlineAndGrace.bboxIds)
+                ? []
+                : vernacular.deadlineAndGrace.bboxIds
+            )
+          }
+          className={`cursor-pointer bg-white rounded-2xl border-2 p-4 transition-colors shadow-sm ${
             isCardActive(vernacular.deadlineAndGrace.bboxIds)
               ? 'border-[#D97706] ring-2 ring-amber-500/15 shadow-md'
               : 'border-slate-200 hover:border-amber-300'
@@ -302,10 +314,14 @@ export const VernacularBreakdown: React.FC<VernacularBreakdownProps> = ({
 
         {/* Card 4: Exact Next Action */}
         <div
-          onMouseEnter={() => onHighlightBbox(vernacular.exactNextAction.bboxIds)}
-          onMouseLeave={() => onHighlightBbox([])}
-          onClick={() => onHighlightBbox(vernacular.exactNextAction.bboxIds)}
-          className={`cursor-pointer bg-white rounded-2xl border-2 p-4 transition-all shadow-sm ${
+          onClick={() =>
+            onHighlightBbox(
+              isCardActive(vernacular.exactNextAction.bboxIds)
+                ? []
+                : vernacular.exactNextAction.bboxIds
+            )
+          }
+          className={`cursor-pointer bg-white rounded-2xl border-2 p-4 transition-colors shadow-sm ${
             isCardActive(vernacular.exactNextAction.bboxIds)
               ? 'border-[#059669] ring-2 ring-emerald-500/15 shadow-md'
               : 'border-slate-200 hover:border-emerald-300'

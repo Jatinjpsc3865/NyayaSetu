@@ -8,6 +8,7 @@ interface DocumentViewerProps {
   doc: SampleDocument;
   language: LanguageCode;
   activeBboxIds: string[];
+  shouldAutoScroll?: boolean;
   onSelectBbox: (bboxId: string | null) => void;
 }
 
@@ -45,21 +46,36 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
   doc,
   language,
   activeBboxIds,
+  shouldAutoScroll = false,
   onSelectBbox,
 }) => {
   const labels = UI_LABELS[language];
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const boxRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
-  // Smoothly scroll the first highlighted bounding box into view when triggered from the right pane
+  // Only scroll inside the document container when triggered from the right-hand cards/flags
   useEffect(() => {
-    if (activeBboxIds.length === 0) return;
+    if (!shouldAutoScroll || activeBboxIds.length === 0) return;
     const primaryId = activeBboxIds[0];
     const el = boxRefs.current[primaryId];
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    const container = scrollContainerRef.current;
+    if (!el || !container) return;
+
+    const containerRect = container.getBoundingClientRect();
+    const elRect = el.getBoundingClientRect();
+    const isVisible =
+      elRect.top >= containerRect.top + 32 &&
+      elRect.bottom <= containerRect.bottom - 16;
+
+    if (!isVisible) {
+      const targetTop =
+        container.scrollTop + (elRect.top - containerRect.top) - 44;
+      container.scrollTo({
+        top: Math.max(0, targetTop),
+        behavior: 'smooth',
+      });
     }
-  }, [activeBboxIds]);
+  }, [activeBboxIds, shouldAutoScroll]);
 
   const activeBoxes = doc.boundingBoxes.filter((b) =>
     activeBboxIds.includes(b.id)
@@ -90,12 +106,10 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
             <button
               key={box.id}
               type="button"
-              onMouseEnter={() => onSelectBbox(box.id)}
-              onMouseLeave={() => onSelectBbox(null)}
               onClick={() => onSelectBbox(isHighlighted ? null : box.id)}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all ${
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
                 isHighlighted
-                  ? `${style.badgeBg} border-transparent shadow-sm scale-[1.02]`
+                  ? `${style.badgeBg} border-transparent shadow-sm`
                   : `${style.pill} hover:opacity-90`
               }`}
             >
@@ -130,8 +144,6 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
                   ref={(el) => {
                     boxRefs.current[box.id] = el;
                   }}
-                  onMouseEnter={() => onSelectBbox(box.id)}
-                  onMouseLeave={() => onSelectBbox(null)}
                   onClick={() => onSelectBbox(isHighlighted ? null : box.id)}
                   style={{
                     left: leftPct,
@@ -143,9 +155,9 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
                       ? style.fill
                       : 'rgba(255,255,255,0.01)',
                   }}
-                  className={`absolute pointer-events-auto cursor-pointer rounded-md border-2 transition-all duration-200 ${
+                  className={`absolute pointer-events-auto cursor-pointer rounded-md border-2 transition-colors duration-150 ${
                     isHighlighted
-                      ? 'ring-4 ring-offset-1 ring-amber-400/60 bbox-active-pulse z-20 border-[3px]'
+                      ? 'ring-2 ring-amber-400/70 z-20'
                       : 'border-dashed opacity-70 hover:opacity-100 z-10'
                   }`}
                 >
@@ -168,18 +180,18 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
         </div>
       </div>
 
-      {/* Active Grounding Footer Bar */}
-      <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 text-xs text-slate-600 flex items-center justify-between gap-2 min-h-[42px]">
+      {/* Active Grounding Footer Bar (fixed height prevents layout shift) */}
+      <div className="px-4 bg-slate-50 border-t border-slate-200 text-xs text-slate-600 flex items-center justify-between gap-2 h-[44px] overflow-hidden">
         {activeBoxes.length > 0 ? (
-          <div className="flex items-center gap-2 font-medium text-slate-800">
+          <div className="flex items-center gap-2 font-medium text-slate-800 min-w-0">
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>
+            <span className="truncate">
               <strong className="text-[#0F172A]">{activeBoxes[0].label}:</strong>{' '}
               {activeBoxes[0].sourceLine}
             </span>
           </div>
         ) : (
-          <span>
+          <span className="truncate">
             {doc.boundingBoxes.length} forensic source zones indexed • Zero-hallucination coordinate lock
           </span>
         )}

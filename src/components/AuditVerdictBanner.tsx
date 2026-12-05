@@ -121,14 +121,10 @@ export const AuditVerdictBanner: React.FC<AuditVerdictBannerProps> = ({
             <button
               key={flag.id}
               type="button"
-              onMouseEnter={() =>
-                flag.bboxId ? onHighlightBbox([flag.bboxId]) : undefined
-              }
-              onMouseLeave={() => onHighlightBbox([])}
               onClick={() =>
                 flag.bboxId ? onHighlightBbox([flag.bboxId]) : undefined
               }
-              className="w-full text-left bg-white hover:bg-slate-50 rounded-xl p-3 border border-slate-200 hover:border-slate-400 transition-all flex items-start gap-2.5 shadow-xs"
+              className="w-full text-left bg-white hover:bg-slate-50 rounded-xl p-3 border border-slate-200 hover:border-slate-400 transition-colors flex items-start gap-2.5 shadow-xs"
             >
               {flag.severity === 'critical' ? (
                 <AlertOctagon className="w-4 h-4 text-[#DC2626] shrink-0 mt-0.5" />

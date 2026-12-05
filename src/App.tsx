@@ -18,6 +18,7 @@ export const App: React.FC = () => {
   const [language, setLanguage] = useState<LanguageCode>('en');
   const [hoveredBboxIds, setHoveredBboxIds] = useState<string[]>([]);
   const [lockedBboxId, setLockedBboxId] = useState<string | null>(null);
+  const [shouldAutoScroll, setShouldAutoScroll] = useState(false);
   const [isLetterModalOpen, setIsLetterModalOpen] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
 
@@ -95,7 +96,9 @@ export const App: React.FC = () => {
               doc={activeDoc}
               language={language}
               activeBboxIds={effectiveBboxIds}
+              shouldAutoScroll={shouldAutoScroll}
               onSelectBbox={(id) => {
+                setShouldAutoScroll(false);
                 setLockedBboxId(id);
                 setHoveredBboxIds([]);
               }}
@@ -107,14 +110,20 @@ export const App: React.FC = () => {
             <AuditVerdictBanner
               audit={auditResult}
               language={language}
-              onHighlightBbox={(ids) => setHoveredBboxIds(ids)}
+              onHighlightBbox={(ids) => {
+                setShouldAutoScroll(ids.length > 0);
+                setHoveredBboxIds(ids);
+              }}
             />
 
             <VernacularBreakdown
               doc={activeDoc}
               language={language}
               activeBboxIds={effectiveBboxIds}
-              onHighlightBbox={(ids) => setHoveredBboxIds(ids)}
+              onHighlightBbox={(ids) => {
+                setShouldAutoScroll(ids.length > 0);
+                setHoveredBboxIds(ids);
+              }}
               onOpenDisputeLetter={() => setIsLetterModalOpen(true)}
             />
           </div>
