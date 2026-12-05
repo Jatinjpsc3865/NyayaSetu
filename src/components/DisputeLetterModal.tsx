@@ -47,12 +47,12 @@ export const DisputeLetterModal: React.FC<DisputeLetterModalProps> = ({
       : doc.letterTemplates.regional.template;
 
   const replacements: Record<string, string | undefined> = {
-    CONSUMER_NAME: doc.entities.consumerName,
-    CONSUMER_1: doc.entities.consumerId ?? 'N/A',
-    ACCT_1: doc.entities.accountNumber ?? 'N/A',
-    PAN_1: doc.entities.panNumber ?? 'N/A',
-    PHONE_1: doc.entities.phoneNumber ?? 'N/A',
-    REF_NO: doc.entities.referenceNumber,
+    CONSUMER_NAME: doc.entities.consumerName ?? 'Citizen Applicant',
+    CONSUMER_1: doc.entities.consumerId ?? 'Not specified in document',
+    ACCT_1: doc.entities.accountNumber ?? 'Not specified in document',
+    PAN_1: doc.entities.panNumber ?? 'Not specified in document',
+    PHONE_1: doc.entities.phoneNumber ?? 'Not specified in document',
+    REF_NO: doc.entities.referenceNumber ?? 'Not specified in document',
   };
 
   const recipient = rehydrateTemplate(activeTemplate.recipient, replacements);

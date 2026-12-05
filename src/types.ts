@@ -13,60 +13,102 @@ export type VerdictType =
 
 export type BoxSeverity = 'critical' | 'warning' | 'verified' | 'info';
 
-export interface BoundingBox {
-  id: string;
-  label: string;
-  severity: BoxSeverity;
-  /** Coordinates in 800x1060 document coordinate space */
+export type ExtractionEngine =
+  | 'vector_pdf'
+  | 'client_ocr'
+  | 'mixed_pdf_ocr'
+  | 'facsimile_sample'
+  | 'text_file';
+
+export interface NormalizedBBox {
+  /** Normalized percentage coordinates (0..100) relative to page dimensions */
   x: number;
   y: number;
   width: number;
   height: number;
+}
+
+export interface GroundedField<T> {
+  value: T | null;
+  verbatimQuote: string | null;
+  pageNumber: number | null;
+  bbox: NormalizedBBox | null;
+  verified: boolean;
+}
+
+export interface RenderedPdfPage {
+  pageNumber: number;
+  width: number;
+  height: number;
+  imageUrl: string;
+  engine: 'vector_pdf' | 'client_ocr';
+  rawText: string;
+}
+
+export interface BoundingBox {
+  id: string;
+  label: string;
+  severity: BoxSeverity;
+  /** Pixel coordinates in 800x1060 space for sample facsimiles, or % when percentBbox is set */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  pageNumber?: number;
+  percentBbox?: NormalizedBBox;
+  verified?: boolean;
   sourceLine: string;
   description: string;
 }
-
-export type LocalizedText = Record<LanguageCode, string>;
 
 export interface PdfHighlightRect {
   id: string;
   label: string;
   token?: string;
+  pageNumber?: number;
+  /** Normalized percentage coordinates (0..100) for PDF/OCR overlays */
+  percentBbox?: NormalizedBBox;
   x: number;
   y: number;
   width: number;
   height: number;
 }
 
+export type LocalizedText = Record<LanguageCode, string>;
+
 export interface DocumentEntity {
-  consumerName: string;
-  consumerId?: string;
-  accountNumber?: string;
-  panNumber?: string;
-  phoneNumber?: string;
-  referenceNumber: string;
-  billNumber?: string;
-  issuerName: string;
-  billingCycle?: string;
-  issueDate: string;
-  dueDate: string;
-  billedAmount: number;
-  expectedAmount: number;
-  discrepancyAmount: number;
+  consumerName: string | null;
+  consumerId?: string | null;
+  accountNumber?: string | null;
+  panNumber?: string | null;
+  phoneNumber?: string | null;
+  referenceNumber: string | null;
+  billNumber?: string | null;
+  issuerName: string | null;
+  billingCycle?: string | null;
+  issueDate: string | null;
+  dueDate: string | null;
+  billedAmount: number | null;
+  expectedAmount: number | null;
+  discrepancyAmount: number | null;
   currencySymbol: '₹';
   // Optional electricity metrics
-  prevReading?: number;
-  currReading?: number;
-  billedUnits?: number;
-  historicalAvgUnits?: number;
-  historicalAvgAmount?: number;
-  billedEnergyCharge?: number;
-  telescopicExpectedEnergy?: number;
-  unauthorizedSurcharge?: number;
+  prevReading?: number | null;
+  currReading?: number | null;
+  billedUnits?: number | null;
+  historicalAvgUnits?: number | null;
+  historicalAvgAmount?: number | null;
+  billedEnergyCharge?: number | null;
+  fixedCharge?: number | null;
+  fppasCharge?: number | null;
+  electricityDuty?: number | null;
+  telescopicExpectedEnergy?: number | null;
+  unauthorizedSurcharge?: number | null;
+  lineItemSum?: number | null;
   // Optional scam / bank metrics
-  suspiciousUpiOrUrl?: string;
-  demandWindowHours?: number;
-  penaltyFee?: number;
+  suspiciousUpiOrUrl?: string | null;
+  demandWindowHours?: number | null;
+  penaltyFee?: number | null;
 }
 
 export interface VernacularCardData {
@@ -115,6 +157,8 @@ export interface SampleDocument {
   subtitle: LocalizedText;
   rawText: string;
   entities: DocumentEntity;
+  groundedFields?: Record<string, GroundedField<string | number>>;
+  extractionEngine?: ExtractionEngine;
   boundingBoxes: BoundingBox[];
   vernacular: VernacularCardData;
   voiceScript: LocalizedText;
@@ -128,7 +172,7 @@ export interface SampleDocument {
   };
   customImageUrl?: string;
   customFileName?: string;
-  pdfPageImageUrl?: string;
+  pdfPages?: RenderedPdfPage[];
   pdfPageCount?: number;
   pdfPiiMasks?: PdfHighlightRect[];
 }
@@ -155,6 +199,9 @@ export interface AuditRedFlag {
   detail: LocalizedText;
   severity: 'critical' | 'warning' | 'info';
   bboxId?: string;
+  pageNumber?: number;
+  verbatimQuote?: string | null;
+  verified?: boolean;
 }
 
 export interface AuditResult {
@@ -162,11 +209,11 @@ export interface AuditResult {
   badgeText: LocalizedText;
   headline: LocalizedText;
   subheadline: LocalizedText;
-  billedAmount: number;
-  expectedAmount: number;
-  overchargeAmount: number;
+  billedAmount: number | null;
+  expectedAmount: number | null;
+  overchargeAmount: number | null;
   spikeMultiplier?: number;
   redFlags: AuditRedFlag[];
   statutoryCitations: LocalizedText[];
-  recommendedPayableAmount: number;
+  recommendedPayableAmount: number | null;
 }

@@ -16,8 +16,9 @@ export const FacsimileDocument: React.FC<FacsimileDocumentProps> = ({
   maskPii = false,
   scrubbedText,
 }) => {
-  if (doc.kind === 'custom_upload' && (doc.pdfPageImageUrl || doc.customImageUrl)) {
-    const imgHref = doc.pdfPageImageUrl ?? doc.customImageUrl ?? '';
+  const firstPdfPageUrl = doc.pdfPages?.[0]?.imageUrl;
+  if (doc.kind === 'custom_upload' && (firstPdfPageUrl || doc.customImageUrl)) {
+    const imgHref = firstPdfPageUrl ?? doc.customImageUrl ?? '';
     return (
       <svg
         viewBox="0 0 800 1060"

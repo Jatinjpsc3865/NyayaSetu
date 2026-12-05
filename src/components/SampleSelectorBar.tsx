@@ -93,7 +93,7 @@ export const SampleSelectorBar: React.FC<SampleSelectorBarProps> = ({
               className="text-[13px] hidden sm:inline truncate"
               style={{ color: 'var(--text-muted)' }}
             >
-              · {activeDoc.entities.issuerName}
+              · {activeDoc.entities.issuerName ?? activeDoc.customFileName ?? 'Uploaded document'}
             </span>
           </div>
         </div>

@@ -287,11 +287,25 @@ export const VernacularBreakdown: React.FC<VernacularBreakdownProps> = ({
                     <div className="flex items-start gap-3">
                       {icon}
                       <div className="space-y-1 flex-1 min-w-0">
-                        <div
-                          className="text-[15px] font-semibold"
-                          style={{ color: 'var(--text-primary)' }}
-                        >
-                          {flag.title[language]}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className="text-[15px] font-semibold"
+                            style={{ color: 'var(--text-primary)' }}
+                          >
+                            {flag.title[language]}
+                          </span>
+                          {flag.verified === false && (
+                            <span
+                              className="px-2 py-0.5 rounded-full text-[13px] font-semibold border"
+                              style={{
+                                backgroundColor: 'var(--warning-soft)',
+                                borderColor: 'var(--warning-border)',
+                                color: 'var(--warning-text)',
+                              }}
+                            >
+                              Unverified
+                            </span>
+                          )}
                         </div>
                         <p
                           className="text-[14px] leading-relaxed"
@@ -414,10 +428,13 @@ export const VernacularBreakdown: React.FC<VernacularBreakdownProps> = ({
             >
               <Clock className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>
-                {labels.dueLabel} {countdown.shortDate}
-                {countdown.daysLeft !== null
-                  ? ` · ${countdown.daysLeft} ${labels.daysLeftLabel}`
-                  : ''}
+                {countdown.shortDate
+                  ? `${labels.dueLabel} ${countdown.shortDate}${
+                      countdown.daysLeft !== null
+                        ? ` · ${countdown.daysLeft} ${labels.daysLeftLabel}`
+                        : ''
+                    }`
+                  : `${labels.dueLabel}: Not specified in document`}
               </span>
             </div>
 

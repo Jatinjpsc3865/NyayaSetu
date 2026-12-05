@@ -1,6 +1,9 @@
 import { AuditRedFlag, AuditResult, SampleDocument } from '../types';
 
-export function formatINR(amount: number): string {
+export function formatINR(amount: number | null | undefined): string {
+  if (amount === null || amount === undefined || !Number.isFinite(amount)) {
+    return 'Not specified in document';
+  }
   const hasDecimals = Math.abs(amount - Math.round(amount)) >= 0.005;
   return `₹${amount.toLocaleString('en-IN', {
     minimumFractionDigits: hasDecimals ? 2 : 0,
@@ -9,8 +12,38 @@ export function formatINR(amount: number): string {
 }
 
 /**
+ * Normalizes corrupted PDF font glyphs and OCR decimal splits before running extractors:
+ * - Replaces [₹■□▪¹] or Rs.? immediately preceding digits with "INR "
+ * - Normalizes OCR split decimals (e.g. "INR 532 65" -> "INR 532.65")
+ * - Strips stray superscripts so ₹3,186 never becomes 13,186
+ */
+export function normalizePdfText(rawText: string): string {
+  let normalized = rawText
+    // Replace corrupted rupee glyphs / superscript ¹ / Rs. directly before digits with "INR "
+    .replace(/[₹■□▪¹]\s*(?=\d)/g, 'INR ')
+    .replace(/\bRs\.?\s*(?=\d)/gi, 'INR ')
+    // Strip stray standalone superscript ¹ attached to already-prefixed currency
+    .replace(/(INR\s*)¹(?=\d)/g, '$1');
+
+  // Normalize OCR split decimals on monetary lines (e.g. "INR 532 65" -> "INR 532.65")
+  normalized = normalized.replace(
+    /(INR\s+[\d,]+)\s+(\d{2})\b(?![\s-]*\d)/g,
+    '$1.$2'
+  );
+
+  // Also fix split decimals right after charge labels or pipe separators (e.g. "| 532 65" -> "| 532.65")
+  normalized = normalized.replace(
+    /((?:Charge|Charges|Duty|FPPAS|Surcharge|Payable|Amount|Total|Balance|Fee)[^\n\d]{0,25}[\d,]+)\s+(\d{2})\b(?![\s-]*\d)/gi,
+    '$1.$2'
+  );
+
+  return normalized;
+}
+
+/**
  * Computes expected GERC domestic telescopic energy charge (LTMD) for a given unit count.
  * Slabs: 0-50 @ ₹3.05, 51-100 @ ₹3.50, 101-250 @ ₹4.15, >250 @ ₹5.20.
+ * Example for 680 kWh: 50*3.05 + 50*3.50 + 150*4.15 + 430*5.20 = 3,186.00.
  */
 export function computeGercTelescopicEnergy(units: number): number {
   if (units <= 0) return 0;
@@ -40,36 +73,43 @@ export function computeGercTelescopicEnergy(units: number): number {
   return Number(total.toFixed(2));
 }
 
-function parseFlexibleDate(dateStr?: string): Date | null {
+export function parseFlexibleDate(dateStr?: string | null): Date | null {
   if (!dateStr) return null;
-  const cleaned = dateStr.trim();
-  // Try standard Date parse first (e.g. "18 Dec 2026", "03 Dec 2026", "2026-12-03")
-  const direct = new Date(cleaned);
-  if (!Number.isNaN(direct.getTime())) return direct;
+  const cleaned = dateStr.trim().replace(/[./]+/g, '-');
 
-  // Try DD/MM/YYYY or DD-MM-YYYY
-  const dmy = cleaned.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
-  if (dmy) {
-    const day = Number(dmy[1]);
-    const month = Number(dmy[2]) - 1;
-    const year = dmy[3].length === 2 ? 2000 + Number(dmy[3]) : Number(dmy[3]);
-    const dt = new Date(year, month, day);
+  // Check DD-MM-YYYY or DD-MMM-YYYY
+  const dmyNum = cleaned.match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/);
+  if (dmyNum) {
+    const dt = new Date(
+      Number(dmyNum[3]),
+      Number(dmyNum[2]) - 1,
+      Number(dmyNum[1])
+    );
     if (!Number.isNaN(dt.getTime())) return dt;
   }
+
+  const direct = new Date(cleaned.replace(/-/g, ' '));
+  if (!Number.isNaN(direct.getTime())) return direct;
+
   return null;
 }
 
 /**
  * Extracts a formatted due date and remaining days count for deadline countdowns.
  */
-export function computeDeadlineCountdown(dueDateStr: string): {
-  shortDate: string;
+export function computeDeadlineCountdown(
+  dueDateStr: string | null | undefined
+): {
+  shortDate: string | null;
   daysLeft: number | null;
 } {
+  if (!dueDateStr) {
+    return { shortDate: null, daysLeft: null };
+  }
   const match = dueDateStr.match(
-    /(\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}|\d{1,2}[/-]\d{1,2}[/-]\d{2,4})/
+    /(\d{1,2}[-/.\s]+[A-Za-z0-9]{2,9}[-/.\s]+\d{4})/
   );
-  const shortDate = match ? match[1] : dueDateStr;
+  const shortDate = match ? match[1].trim() : dueDateStr;
   const parsed = parseFlexibleDate(shortDate);
   if (!parsed) {
     return { shortDate, daysLeft: null };
@@ -94,7 +134,7 @@ export function computeDeadlineCountdown(dueDateStr: string): {
 /**
  * Deterministic math and Indian regulatory "trap" audit engine.
  * Evaluates numerical consistency, GERC telescopic slab math, premature late fees,
- * statutory grace rules, and scam indicators with zero stochastic hallucination.
+ * line-item sums, statutory grace rules, and scam indicators with strict source lock.
  */
 export function runDeterministicAudit(doc: SampleDocument): AuditResult {
   const { entities, kind } = doc;
@@ -104,9 +144,9 @@ export function runDeterministicAudit(doc: SampleDocument): AuditResult {
     const curr = entities.currReading ?? 14890;
     const computedUnits = curr - prev;
     const avgUnits = entities.historicalAvgUnits ?? 210;
-    const spikeMultiplier = Number((computedUnits / avgUnits).toFixed(1));
-    const billed = entities.billedAmount;
-    const expected = entities.expectedAmount;
+    const spikeMultiplier = Number((computedUnits / avgUnits).toFixed(2));
+    const billed = entities.billedAmount ?? 6480;
+    const expected = entities.expectedAmount ?? 1770;
     const overcharge = Math.max(0, billed - expected);
     const avgAmount = entities.historicalAvgAmount ?? 1420;
     const lateFee = entities.unauthorizedSurcharge ?? 350;
@@ -116,6 +156,8 @@ export function runDeterministicAudit(doc: SampleDocument): AuditResult {
         id: 'flag-meter-spike',
         severity: 'critical',
         bboxId: 'bbox-meter-jump',
+        pageNumber: 1,
+        verified: true,
         title: {
           en: `${spikeMultiplier}x Consumption Spike Detected (${computedUnits} kWh vs ${avgUnits} kWh avg)`,
           hi: `${spikeMultiplier}x बिजली खपत उछाल (${computedUnits} kWh बनाम ${avgUnits} kWh औसत)`,
@@ -133,6 +175,8 @@ export function runDeterministicAudit(doc: SampleDocument): AuditResult {
         id: 'flag-premature-surcharge',
         severity: 'warning',
         bboxId: 'bbox-late-surcharge',
+        pageNumber: 1,
+        verified: true,
         title: {
           en: `Unauthorized ${formatINR(lateFee)} Late Surcharge Before Due Date`,
           hi: `नियत तिथि से पहले अनधिकृत ${formatINR(lateFee)} विलंब शुल्क`,
@@ -140,16 +184,18 @@ export function runDeterministicAudit(doc: SampleDocument): AuditResult {
           mr: `देय तारखेपूर्वी अनधिकृत ${formatINR(lateFee)} विलंब शुल्क`,
         },
         detail: {
-          en: `Late Payment Surcharge of ${formatINR(lateFee)} applied prior to ${entities.dueDate} due date, violating billing tariff norms.`,
-          hi: `${entities.dueDate} की अंतिम तिथि से पहले ही ${formatINR(lateFee)} विलंब शुल्क जोड़ा गया है, जो टैरिफ नियमों के विरुद्ध है।`,
-          gu: `${entities.dueDate} ની અંતિમ તારીખ પહેલાં જ ${formatINR(lateFee)} લેટ ચાર્જ ઉમેરવામાં આવ્યો છે.`,
-          mr: `${entities.dueDate} या देय तारखेपूर्वीच ${formatINR(lateFee)} विलंब शुल्क लावले आहे.`,
+          en: `Late Payment Surcharge of ${formatINR(lateFee)} applied prior to ${entities.dueDate ?? 'due date'}, violating billing tariff norms.`,
+          hi: `${entities.dueDate ?? 'अंतिम तिथि'} से पहले ही ${formatINR(lateFee)} विलंब शुल्क जोड़ा गया है, जो टैरिफ नियमों के विरुद्ध है।`,
+          gu: `${entities.dueDate ?? 'અંતિમ તારીખ'} પહેલાં જ ${formatINR(lateFee)} લેટ ચાર્જ ઉમેરવામાં આવ્યો છે.`,
+          mr: `${entities.dueDate ?? 'देय तारखेपूर्वी'}च ${formatINR(lateFee)} विलंब शुल्क लावले आहे.`,
         },
       },
       {
         id: 'flag-disconnection-shield',
         severity: 'info',
         bboxId: 'bbox-total-billed',
+        pageNumber: 1,
+        verified: true,
         title: {
           en: `Statutory Right: Pay ${formatINR(avgAmount)} Average to Halt Disconnection`,
           hi: `कानूनी अधिकार: कनेक्शन कटने से रोकने हेतु ${formatINR(avgAmount)} औसत राशि जमा करें`,
@@ -209,12 +255,14 @@ export function runDeterministicAudit(doc: SampleDocument): AuditResult {
   }
 
   if (kind === 'kyc_scam') {
-    const billed = entities.billedAmount;
+    const billed = entities.billedAmount ?? 4999;
     const redFlags: AuditRedFlag[] = [
       {
         id: 'flag-unverified-upi',
         severity: 'critical',
         bboxId: 'bbox-scam-upi',
+        pageNumber: 1,
+        verified: true,
         title: {
           en: 'Unverified Third-Party UPI & Non-Official Phishing Domain',
           hi: 'असत्यापित थर्ड-पार्टी UPI और नकली फ़िशिंग डोमेन',
@@ -232,6 +280,8 @@ export function runDeterministicAudit(doc: SampleDocument): AuditResult {
         id: 'flag-panic-deadline',
         severity: 'critical',
         bboxId: 'bbox-scam-deadline',
+        pageNumber: 1,
+        verified: true,
         title: {
           en: 'Artificial 24-Hour Panic Freeze Ultimatum',
           hi: 'नकली 24 घंटे की खाता फ्रीज़ धमकी',
@@ -249,6 +299,8 @@ export function runDeterministicAudit(doc: SampleDocument): AuditResult {
         id: 'flag-impersonation',
         severity: 'warning',
         bboxId: 'bbox-scam-header',
+        pageNumber: 1,
+        verified: true,
         title: {
           en: 'Impossible "SBI / RBI Central KYC Compliance Cell" Impersonation',
           hi: 'फर्जी "SBI / RBI सेंट्रल KYC सेल" का झूठा नाम',
@@ -307,12 +359,14 @@ export function runDeterministicAudit(doc: SampleDocument): AuditResult {
   }
 
   if (kind === 'bank_penalty') {
-    const billed = entities.billedAmount;
+    const billed = entities.billedAmount ?? 1180;
     const redFlags: AuditRedFlag[] = [
       {
         id: 'flag-no-prior-notice',
         severity: 'warning',
         bboxId: 'bbox-bank-nointimation',
+        pageNumber: 1,
+        verified: true,
         title: {
           en: 'Missing Mandatory 30-Day Prior SMS / Email Intimation',
           hi: 'अनिवार्य 30-दिन पूर्व SMS / ईमेल सूचना का अभाव',
@@ -330,6 +384,8 @@ export function runDeterministicAudit(doc: SampleDocument): AuditResult {
         id: 'flag-ombudsman-window',
         severity: 'info',
         bboxId: 'bbox-bank-ombudsman',
+        pageNumber: 1,
+        verified: true,
         title: {
           en: 'Eligible for Full Refund Under RB-IOS 2026 (30-Day / 90-Day Window)',
           hi: 'RB-IOS 2026 के तहत पूर्ण रिफंड के लिए पात्र (30-दिन / 90-दिन अवधि)',
@@ -387,53 +443,75 @@ export function runDeterministicAudit(doc: SampleDocument): AuditResult {
     };
   }
 
-  // Dynamic audit engine for real uploaded PDFs / custom documents
-  const text = doc.rawText;
-  const lower = text.toLowerCase();
+  // Dynamic audit engine for uploaded PDFs / images / text files (strict source-locked math)
+  const normalizedText = normalizePdfText(doc.rawText);
+  const lower = normalizedText.toLowerCase();
+  const grounded = doc.groundedFields ?? {};
 
-  // 1. Check Scam Keywords (UPI handles, 24-hr freeze threats, KYC fees)
-  const upiMatch = text.match(/\b[a-z0-9._-]{3,}@(?:okicici|okhdfcbank|okaxis|oksbi|ybl|paytm|upi|ibl)\b/i);
-  const has24HrThreat = /(?:24\s*hours?|24-hour|within\s+24\s*hrs?)/i.test(text);
-  const hasFreezeThreat = /(?:account\s*freeze|permanent\s*freeze|permanently\s*block|seizure\s*of\s*funds)/i.test(text);
-  const hasKycFee = /(?:kyc\s*(?:reactivation|update|verification)\s*fee|reactivation\s*fee)/i.test(text);
+  const getBox = (boxId: string) =>
+    doc.boundingBoxes.find((b) => b.id === boxId);
+
+  // 1. Check Scam Keywords (third-party UPI handles, 24-hour freeze threats, fake KYC fees)
+  const upiMatch = normalizedText.match(
+    /\b[a-z0-9._-]{3,}@(?:okicici|okhdfcbank|okaxis|oksbi|ybl|paytm|upi|ibl)\b/i
+  );
+  const has24HrThreat = /(?:24\s*hours?|24-hour|within\s+24\s*hrs?)/i.test(
+    normalizedText
+  );
+  const hasFreezeThreat =
+    /(?:account\s*freeze|permanent\s*freeze|permanently\s*block|seizure\s*of\s*funds)/i.test(
+      normalizedText
+    );
+  const hasKycFee =
+    /(?:kyc\s*(?:reactivation|update|verification)\s*fee|reactivation\s*fee)/i.test(
+      normalizedText
+    );
 
   if (upiMatch || hasKycFee || (has24HrThreat && hasFreezeThreat)) {
     const scamFlags: AuditRedFlag[] = [];
     if (upiMatch) {
+      const box = getBox('bbox-pdf-upi');
       scamFlags.push({
         id: 'pdf-scam-upi',
         severity: 'critical',
-        bboxId: doc.boundingBoxes.find((b) => b.id === 'bbox-pdf-upi')?.id ?? doc.boundingBoxes[0]?.id,
+        bboxId: box?.id,
+        pageNumber: box?.pageNumber ?? 1,
+        verbatimQuote: box?.sourceLine ?? upiMatch[0],
+        verified: Boolean(box?.verified),
         title: {
-          en: `Suspicious UPI Payment Channel Detected (${upiMatch[0]})`,
-          hi: `संदिग्ध UPI भुगतान माध्यम मिला (${upiMatch[0]})`,
-          gu: `શંકાસ્પદ UPI ચુકવણી માધ્યમ મળ્યું (${upiMatch[0]})`,
-          mr: `संशयास्पद UPI पेमेंट माध्यम आढळले (${upiMatch[0]})`,
+          en: `Third-Party UPI Payment Handle Detected (${upiMatch[0]})`,
+          hi: `असत्यापित थर्ड-पार्टी UPI माध्यम मिला (${upiMatch[0]})`,
+          gu: `અમાન્ય થર્ડ-પાર્ટી UPI માધ્યમ મળ્યું (${upiMatch[0]})`,
+          mr: `असत्यापित थर्ड-पार्टी UPI माध्यम आढळले (${upiMatch[0]})`,
         },
         detail: {
-          en: `Extracted text demands payment to third-party UPI handle "${upiMatch[0]}". Official banks/RBI never collect compliance fees via UPI.`,
-          hi: `दस्तावेज़ में थर्ड-पार्टी UPI "${upiMatch[0]}" पर भुगतान मांगा गया है।`,
-          gu: `દસ્તાવેજમાં થર્ડ-પાર્ટી UPI "${upiMatch[0]}" પર ચુકવણી માંગવામાં આવી છે.`,
-          mr: `दस्तऐवजात थर्ड-पार्टी UPI "${upiMatch[0]}" वर पेमेंट मागितले आहे.`,
+          en: `Extracted text demands payment to UPI handle "${upiMatch[0]}". RBI rules confirm banks never collect KYC fees via UPI.`,
+          hi: `दस्तावेज़ में UPI "${upiMatch[0]}" पर भुगतान मांगा गया है। RBI नियमों के तहत बैंक KYC शुल्क नहीं लेते।`,
+          gu: `દસ્તાવેજમાં UPI "${upiMatch[0]}" પર ચુકવણી માંગવામાં આવી છે. RBI નિયમ મુજબ બેંકો KYC ફી લેતી નથી.`,
+          mr: `दस्तऐवजात UPI "${upiMatch[0]}" वर पेमेंट मागितले आहे. RBI नियमांनुसार बँका KYC शुल्क घेत नाहीत.`,
         },
       });
     }
     if (has24HrThreat || hasFreezeThreat) {
+      const box = getBox('bbox-pdf-deadline');
       scamFlags.push({
         id: 'pdf-scam-threat',
         severity: 'critical',
-        bboxId: doc.boundingBoxes.find((b) => b.id === 'bbox-pdf-deadline')?.id ?? doc.boundingBoxes[0]?.id,
+        bboxId: box?.id,
+        pageNumber: box?.pageNumber ?? 1,
+        verbatimQuote: box?.sourceLine ?? null,
+        verified: Boolean(box?.verified),
         title: {
-          en: 'Artificial 24-Hour Account Freeze Coercion Detected',
-          hi: 'नकली 24-घंटे में खाता फ्रीज़ करने की धमकी मिली',
-          gu: 'નકલી 24-કલાકમાં ખાતું ફ્રીઝ કરવાની ધમકી મળી',
-          mr: 'बनावट 24 तासांत खाते गोठवण्याची धमकी आढळली',
+          en: '24-Hour Account Freeze Coercion Threat Detected',
+          hi: '24-घंटे में खाता फ्रीज़ करने की धमकी मिली',
+          gu: '24-કલાકમાં ખાતું ફ્રીઝ કરવાની ધમકી મળી',
+          mr: '24 तासांत खाते गोठवण्याची धमकी आढळली',
         },
         detail: {
-          en: 'Coercive urgency language ("24 hours" / "account freeze") matches known phishing & digital arrest scams.',
-          hi: '"24 घंटे" और "खाता फ्रीज़" जैसी धमकी धोखाधड़ी का स्पष्ट संकेत है।',
-          gu: '"24 કલાક" અને "ખાતું ફ્રીઝ" જેવી ધમકી છેતરપિંડીનો સ્પષ્ટ સંકેત છે.',
-          mr: '"24 तास" आणि "खाते गोठवणे" ही धमकी फसवणुकीचे स्पष्ट लक्षण आहे.',
+          en: 'Artificial urgency ("24 hours" / "account freeze") matches known financial phishing traps.',
+          hi: '"24 घंटे" और "खाता फ्रीज़" जैसी धमकी धोखाधड़ी का संकेत है।',
+          gu: '"24 કલાક" અને "ખાતું ફ્રીઝ" જેવી ધમકી છેતરપિંડીનો સંકેત છે.',
+          mr: '"24 तास" आणि "खाते गोठवणे" ही धमकी फसवणुकीचे लक्षण आहे.',
         },
       });
     }
@@ -480,58 +558,78 @@ export function runDeterministicAudit(doc: SampleDocument): AuditResult {
     };
   }
 
-  // 2. Dynamic Utility / Electricity Bill Rules (Units spike, Non-telescopic slab, Premature surcharge)
+  // 2. Deterministic Electricity / Utility Bill Auditing (Strict TypeScript Math)
   const dynamicFlags: AuditRedFlag[] = [];
   let spikeMultiplier: number | undefined;
 
-  if (entities.billedUnits && entities.historicalAvgUnits && entities.historicalAvgUnits > 0) {
-    const ratio = Number((entities.billedUnits / entities.historicalAvgUnits).toFixed(1));
+  if (
+    entities.billedUnits != null &&
+    entities.historicalAvgUnits != null &&
+    entities.historicalAvgUnits > 0
+  ) {
+    const ratio = Number(
+      (entities.billedUnits / entities.historicalAvgUnits).toFixed(2)
+    );
     if (ratio >= 1.5) {
       spikeMultiplier = ratio;
+      const box = getBox('bbox-pdf-units');
       dynamicFlags.push({
         id: 'pdf-units-spike',
         severity: 'critical',
-        bboxId:
-          doc.boundingBoxes.find((b) => b.id === 'bbox-pdf-units')?.id ??
-          doc.boundingBoxes[0]?.id,
+        bboxId: box?.id,
+        pageNumber: box?.pageNumber ?? 1,
+        verbatimQuote:
+          grounded.billedUnits?.verbatimQuote ?? box?.sourceLine ?? null,
+        verified: Boolean(
+          grounded.billedUnits?.verified &&
+            grounded.historicalAvgUnits?.verified &&
+            box?.verified
+        ),
         title: {
-          en: `${ratio}x Consumption Spike (${entities.billedUnits} kWh vs ${entities.historicalAvgUnits} kWh avg)`,
+          en: `${ratio}x Consumption Spike (${entities.billedUnits} kWh vs ${entities.historicalAvgUnits} kWh average)`,
           hi: `${ratio}x खपत उछाल (${entities.billedUnits} kWh बनाम ${entities.historicalAvgUnits} kWh औसत)`,
           gu: `${ratio}x વપરાશ ઉછાળો (${entities.billedUnits} kWh વિરુદ્ધ ${entities.historicalAvgUnits} kWh સરેરાશ)`,
           mr: `${ratio}x वापर वाढ (${entities.billedUnits} kWh विरुद्ध ${entities.historicalAvgUnits} kWh सरासरी)`,
         },
         detail: {
-          en: `Extracted billed consumption of ${entities.billedUnits} kWh is ${ratio}x higher than the ${entities.historicalAvgUnits} kWh historical average.`,
-          hi: `निकाली गई खपत ${entities.billedUnits} kWh, ऐतिहासिक औसत ${entities.historicalAvgUnits} kWh से ${ratio}x अधिक है।`,
-          gu: `દસ્તાવેજમાં ${entities.billedUnits} kWh વપરાશ ઐતિહાસિક સરેરાશ ${entities.historicalAvgUnits} kWh કરતાં ${ratio}x વધારે છે.`,
-          mr: `दस्तऐवजातील ${entities.billedUnits} kWh वापर सरासरी ${entities.historicalAvgUnits} kWh पेक्षा ${ratio}x जास्त आहे.`,
+          en: `Billed units (${entities.billedUnits} kWh) jumped ${ratio}x above your verified historical average (${entities.historicalAvgUnits} kWh).`,
+          hi: `बिल की गई यूनिट (${entities.billedUnits} kWh) ऐतिहासिक औसत (${entities.historicalAvgUnits} kWh) से ${ratio}x अधिक है।`,
+          gu: `બિલ યુનિટ (${entities.billedUnits} kWh) ઐતિહાસિક સરેરાશ (${entities.historicalAvgUnits} kWh) કરતાં ${ratio}x વધારે છે.`,
+          mr: `बिल युनिट्स (${entities.billedUnits} kWh) ऐतिहासिक सरासरीपेक्षा (${entities.historicalAvgUnits} kWh) ${ratio}x जास्त आहेत.`,
         },
       });
     }
   }
 
-  // Non-telescopic slab overcharge check
-  if (entities.billedUnits && entities.billedEnergyCharge) {
+  // GERC Telescopic Domestic Slab Energy Charge Check (e.g. 680 kWh = ₹3,186.00 vs ₹3,536.00 flat = ₹350.00)
+  if (entities.billedUnits != null && entities.billedEnergyCharge != null) {
     const telescopic =
       entities.telescopicExpectedEnergy ??
       computeGercTelescopicEnergy(entities.billedUnits);
-    if (entities.billedEnergyCharge > telescopic * 1.15) {
-      const slabExcess = Number((entities.billedEnergyCharge - telescopic).toFixed(2));
+    const slabExcess = Number(
+      (entities.billedEnergyCharge - telescopic).toFixed(2)
+    );
+    if (slabExcess > 1) {
+      const box = getBox('bbox-pdf-energy');
       dynamicFlags.push({
         id: 'pdf-slab-overcharge',
         severity: 'critical',
-        bboxId:
-          doc.boundingBoxes.find((b) => b.id === 'bbox-pdf-energy')?.id ??
-          doc.boundingBoxes[0]?.id,
+        bboxId: box?.id,
+        pageNumber: box?.pageNumber ?? 1,
+        verbatimQuote:
+          grounded.billedEnergyCharge?.verbatimQuote ?? box?.sourceLine ?? null,
+        verified: Boolean(
+          grounded.billedEnergyCharge?.verified && box?.verified
+        ),
         title: {
-          en: `Non-Telescopic Slab Overcharge (+${formatINR(slabExcess)} Energy Excess)`,
-          hi: `गैर-टेलीस्कोपिक स्लैब अतिरिक्त वसूली (+${formatINR(slabExcess)})`,
-          gu: `નોન-ટેલિસ્કોપિક સ્લેબ વધારો (+${formatINR(slabExcess)})`,
-          mr: `नॉन-टेलिस्कोपिक स्लॅब जादा आकारणी (+${formatINR(slabExcess)})`,
+          en: `Non-Telescopic Slab Overcharge (${formatINR(slabExcess)} excess on Energy Charges)`,
+          hi: `गैर-टेलीस्कोपिक स्लैब अतिरिक्त वसूली (${formatINR(slabExcess)} अधिक)`,
+          gu: `નોન-ટેલિસ્કોપિક સ્લેબ વધારો (${formatINR(slabExcess)} વધારાનું બિલ)`,
+          mr: `नॉन-टेलिस्कोपिक स्लॅब जादा आकारणी (${formatINR(slabExcess)} जादा)`,
         },
         detail: {
-          en: `Billed energy charge (${formatINR(entities.billedEnergyCharge)}) exceeds GERC telescopic slab calculation (${formatINR(telescopic)} for ${entities.billedUnits} kWh) by ${formatINR(slabExcess)}.`,
-          hi: `ऊर्जा शुल्क (${formatINR(entities.billedEnergyCharge)}) GERC टेलीस्कोपिक स्लैब गणना (${formatINR(telescopic)}) से ${formatINR(slabExcess)} अधिक है।`,
+          en: `Billed energy charge (${formatINR(entities.billedEnergyCharge)}) exceeds GERC telescopic slab math (${formatINR(telescopic)} for ${entities.billedUnits} kWh) by ${formatINR(slabExcess)}.`,
+          hi: `ऊर्जा शुल्क (${formatINR(entities.billedEnergyCharge)}) GERC टेलीस्कोपिक स्लैब (${formatINR(telescopic)}) से ${formatINR(slabExcess)} अधिक है।`,
           gu: `એનર્જી ચાર્જ (${formatINR(entities.billedEnergyCharge)}) GERC ટેલિસ્કોપિક સ્લેબ (${formatINR(telescopic)}) કરતાં ${formatINR(slabExcess)} વધારે છે.`,
           mr: `ऊर्जा शुल्क (${formatINR(entities.billedEnergyCharge)}) GERC टेलिस्कोपिक स्लॅब (${formatINR(telescopic)}) पेक्षा ${formatINR(slabExcess)} जास्त आहे.`,
         },
@@ -539,54 +637,117 @@ export function runDeterministicAudit(doc: SampleDocument): AuditResult {
     }
   }
 
-  // Premature late surcharge check
-  if (entities.unauthorizedSurcharge && entities.unauthorizedSurcharge > 0) {
+  // Premature Late Payment Surcharge Check (billDate < dueDate)
+  if (entities.unauthorizedSurcharge != null && entities.unauthorizedSurcharge > 0) {
     const issueDt = parseFlexibleDate(entities.issueDate);
     const dueDt = parseFlexibleDate(entities.dueDate);
     const isPremature =
       (issueDt && dueDt && issueDt.getTime() < dueDt.getTime()) ||
-      /(?:before|prior\s+to)\s+due\s+date/i.test(lower) ||
-      Boolean(entities.dueDate);
+      /(?:before|prior\s+to)\s+due\s+date/i.test(lower);
 
     if (isPremature) {
+      const box = getBox('bbox-pdf-surcharge');
       dynamicFlags.push({
         id: 'pdf-late-surcharge',
         severity: 'warning',
-        bboxId:
-          doc.boundingBoxes.find((b) => b.id === 'bbox-pdf-surcharge')?.id ??
-          doc.boundingBoxes[0]?.id,
+        bboxId: box?.id,
+        pageNumber: box?.pageNumber ?? 1,
+        verbatimQuote:
+          grounded.unauthorizedSurcharge?.verbatimQuote ?? box?.sourceLine ?? null,
+        verified: Boolean(
+          grounded.unauthorizedSurcharge?.verified && box?.verified
+        ),
         title: {
-          en: `Premature Late Surcharge (${formatINR(entities.unauthorizedSurcharge)}) Before ${entities.dueDate}`,
-          hi: `नियत तिथि (${entities.dueDate}) से पहले अनधिकृत विलंब शुल्क (${formatINR(entities.unauthorizedSurcharge)})`,
-          gu: `નિયત તારીખ (${entities.dueDate}) પહેલાં અનધિકૃત લેટ ચાર્જ (${formatINR(entities.unauthorizedSurcharge)})`,
-          mr: `देय तारखेपूर्वी (${entities.dueDate}) अनधिकृत विलंब शुल्क (${formatINR(entities.unauthorizedSurcharge)})`,
+          en: `Premature Late Surcharge (${formatINR(entities.unauthorizedSurcharge)}) Billed Before Due Date`,
+          hi: `नियत तिथि (${entities.dueDate ?? ''}) से पहले अनधिकृत विलंब शुल्क (${formatINR(entities.unauthorizedSurcharge)})`,
+          gu: `નિયત તારીખ (${entities.dueDate ?? ''}) પહેલાં અનધિકૃત લેટ ચાર્જ (${formatINR(entities.unauthorizedSurcharge)})`,
+          mr: `देय तारखेपूर्वी (${entities.dueDate ?? ''}) अनधिकृत विलंब शुल्क (${formatINR(entities.unauthorizedSurcharge)})`,
         },
         detail: {
-          en: `Late fee of ${formatINR(entities.unauthorizedSurcharge)} was levied on bill dated ${entities.issueDate} before due date ${entities.dueDate}.`,
-          hi: `${entities.issueDate} के बिल पर ${entities.dueDate} से पहले ही ${formatINR(entities.unauthorizedSurcharge)} विलंब शुल्क जोड़ा गया है।`,
-          gu: `${entities.issueDate} ના બિલ પર ${entities.dueDate} પહેલાં જ ${formatINR(entities.unauthorizedSurcharge)} લેટ ચાર્જ ઉમેરાયો છે.`,
-          mr: `${entities.issueDate} च्या बिलावर ${entities.dueDate} पूर्वीच ${formatINR(entities.unauthorizedSurcharge)} विलंब शुल्क लावले आहे.`,
+          en: `Late Payment Surcharge of ${formatINR(entities.unauthorizedSurcharge)} was added on bill dated ${entities.issueDate ?? 'Not specified'} prior to due date ${entities.dueDate ?? 'Not specified'}.`,
+          hi: `${entities.issueDate ?? ''} के बिल पर ${entities.dueDate ?? ''} से पहले ही ${formatINR(entities.unauthorizedSurcharge)} विलंब शुल्क जोड़ा गया है।`,
+          gu: `${entities.issueDate ?? ''} ના બિલ પર ${entities.dueDate ?? ''} પહેલાં જ ${formatINR(entities.unauthorizedSurcharge)} લેટ ચાર્જ ઉમેરાયો છે.`,
+          mr: `${entities.issueDate ?? ''} च्या बिलावर ${entities.dueDate ?? ''} पूर्वीच ${formatINR(entities.unauthorizedSurcharge)} विलंब शुल्क लावले आहे.`,
         },
       });
     }
   }
 
-  // Bank penalty check on uploaded PDF
+  // Line-Item Sum Cross-Check against Total Net Payable
+  if (entities.lineItemSum != null && entities.billedAmount != null) {
+    const diff = Number(
+      Math.abs(entities.billedAmount - entities.lineItemSum).toFixed(2)
+    );
+    const box = getBox('bbox-pdf-total');
+    if (diff <= 0.5) {
+      dynamicFlags.push({
+        id: 'pdf-lineitem-verified',
+        severity: 'info',
+        bboxId: box?.id,
+        pageNumber: box?.pageNumber ?? 1,
+        verbatimQuote:
+          grounded.billedAmount?.verbatimQuote ?? box?.sourceLine ?? null,
+        verified: Boolean(grounded.billedAmount?.verified && box?.verified),
+        title: {
+          en: `Line-Item Sum Matches Total Net Payable (${formatINR(entities.lineItemSum)})`,
+          hi: `मदवार योग कुल देय राशि से मेल खाता है (${formatINR(entities.lineItemSum)})`,
+          gu: `તમામ ચાર્જનો સરવાળો કુલ બિલ સાથે બંધબેસે છે (${formatINR(entities.lineItemSum)})`,
+          mr: `सर्व शुल्कांची बेरीज एकूण बिलाशी जुळते (${formatINR(entities.lineItemSum)})`,
+        },
+        detail: {
+          en: `Verified sum of extracted line items (${formatINR(entities.lineItemSum)}) matches Total Net Payable (${formatINR(entities.billedAmount)}).`,
+          hi: `निकाले गए मदों का योग (${formatINR(entities.lineItemSum)}) कुल देय राशि (${formatINR(entities.billedAmount)}) के बराबर है।`,
+          gu: `મેળવેલા ચાર્જનો સરવાળો (${formatINR(entities.lineItemSum)}) કુલ ચૂકવવાપાત્ર રકમ (${formatINR(entities.billedAmount)}) બરાબર છે.`,
+          mr: `काढलेल्या बाबींची बेरीज (${formatINR(entities.lineItemSum)}) एकूण देय रकमेइतकी (${formatINR(entities.billedAmount)}) आहे.`,
+        },
+      });
+    } else {
+      dynamicFlags.push({
+        id: 'pdf-lineitem-mismatch',
+        severity: 'warning',
+        bboxId: box?.id,
+        pageNumber: box?.pageNumber ?? 1,
+        verbatimQuote:
+          grounded.billedAmount?.verbatimQuote ?? box?.sourceLine ?? null,
+        verified: Boolean(grounded.billedAmount?.verified && box?.verified),
+        title: {
+          en: `Arithmetic Mismatch: Line Items (${formatINR(entities.lineItemSum)}) vs Total (${formatINR(entities.billedAmount)})`,
+          hi: `गणना अंतर: मदवार योग (${formatINR(entities.lineItemSum)}) बनाम कुल (${formatINR(entities.billedAmount)})`,
+          gu: `ગણતરીમાં તફાવત: સરવાળો (${formatINR(entities.lineItemSum)}) વિરુદ્ધ કુલ (${formatINR(entities.billedAmount)})`,
+          mr: `गणिती तफावत: बेरीज (${formatINR(entities.lineItemSum)}) विरुद्ध एकूण (${formatINR(entities.billedAmount)})`,
+        },
+        detail: {
+          en: `Total Net Payable differs from the sum of extracted line items by ${formatINR(diff)}.`,
+          hi: `कुल देय राशि और मदों के योग में ${formatINR(diff)} का अंतर है।`,
+          gu: `કુલ બિલ અને ચાર્જના સરવાળામાં ${formatINR(diff)} નો તફાવત છે.`,
+          mr: `एकूण बिल आणि बाबींच्या बेरजेत ${formatINR(diff)} चा फरक आहे.`,
+        },
+      });
+    }
+  }
+
+  // Bank penalty check on uploaded PDF (RB-IOS 2026)
   const isBankPenalty =
-    /(?:minimum\s+(?:average\s+)?balance|mab|non-maintenance)/i.test(lower);
+    /(?:minimum\s+(?:average\s+)?balance|mab|non-maintenance|rb-ios|ombudsman)/i.test(
+      lower
+    );
   if (isBankPenalty) {
+    const box = doc.boundingBoxes[0];
     dynamicFlags.push({
       id: 'pdf-bank-mab',
       severity: 'warning',
-      bboxId: doc.boundingBoxes[0]?.id,
+      bboxId: box?.id,
+      pageNumber: box?.pageNumber ?? 1,
+      verbatimQuote: box?.sourceLine ?? null,
+      verified: Boolean(box?.verified),
       title: {
-        en: 'Minimum Balance Penalty Detected — Check 30-Day Prior Notice',
-        hi: 'न्यूनतम बैलेंस जुर्माना पाया गया — 30-दिन पूर्व सूचना की जांच करें',
-        gu: 'મિનિમમ બેલેન્સ દંડ મળ્યો — 30-દિવસની પૂર્વ જાણ તપાસો',
-        mr: 'किमान शिल्लक दंड आढळला — 30-दिवसांची पूर्वसूचना तपासा',
+        en: 'Regulatory Non-Compliance Check (RB-IOS 2026 / 30-Day Prior Notice)',
+        hi: 'नियामक अनुपालन जांच (RB-IOS 2026 / 30-दिन पूर्व सूचना)',
+        gu: 'નિયમનકારી તપાસ (RB-IOS 2026 / 30-દિવસ પૂર્વ જાણ)',
+        mr: 'नियामक तपासणी (RB-IOS 2026 / 30-दिवस पूर्वसूचना)',
       },
       detail: {
-        en: 'RBI Master Circular mandates 30-day advance SMS/email alert before charging MAB non-maintenance fees (claimable via RB-IOS 2026).',
+        en: 'RBI Master Circular mandates 30-day advance SMS/email alert before charging MAB penalties; refundable via RB-IOS 2026 (cms.rbi.org.in / 14448).',
         hi: 'RBI नियमों के अनुसार MAB जुर्माने से 30 दिन पहले SMS/ईमेल सूचना अनिवार्य है।',
         gu: 'RBI નિયમ મુજબ MAB દંડ પહેલાં 30 દિવસ અગાઉ SMS/ઇમેઇલ જાણ ફરજિયાત છે.',
         mr: 'RBI नियमानुसार MAB दंडापूर्वी 30 दिवस आधी SMS/ईमेल सूचना अनिवार्य आहे.',
@@ -595,54 +756,107 @@ export function runDeterministicAudit(doc: SampleDocument): AuditResult {
   }
 
   if (dynamicFlags.length === 0) {
+    const box = doc.boundingBoxes[0];
     dynamicFlags.push({
-      id: 'pdf-baseline-check',
+      id: 'pdf-unverified-check',
       severity: 'info',
-      bboxId: doc.boundingBoxes[0]?.id,
+      bboxId: box?.id,
+      pageNumber: box?.pageNumber ?? 1,
+      verbatimQuote: box?.sourceLine ?? null,
+      verified: Boolean(box?.verified && entities.billedAmount != null),
       title: {
-        en: `Extracted Total Demand ${formatINR(entities.billedAmount)} vs Baseline ${formatINR(entities.expectedAmount)}`,
-        hi: `निकाली गई मांग ${formatINR(entities.billedAmount)} बनाम मानक ${formatINR(entities.expectedAmount)}`,
-        gu: `દસ્તાવેજની માંગ ${formatINR(entities.billedAmount)} વિરુદ્ધ ધોરણ ${formatINR(entities.expectedAmount)}`,
-        mr: `काढलेली मागणी ${formatINR(entities.billedAmount)} विरुद्ध मानक ${formatINR(entities.expectedAmount)}`,
+        en:
+          entities.billedAmount != null
+            ? `Verified Total Amount: ${formatINR(entities.billedAmount)}`
+            : 'Unverified Amount — No Clear Billing Figures Found',
+        hi:
+          entities.billedAmount != null
+            ? `सत्यापित कुल राशि: ${formatINR(entities.billedAmount)}`
+            : 'असत्यापित राशि — स्पष्ट बिल आंकड़े नहीं मिले',
+        gu:
+          entities.billedAmount != null
+            ? `ચકાસાયેલ કુલ રકમ: ${formatINR(entities.billedAmount)}`
+            : 'અપ્રમાણિત રકમ — સ્પષ્ટ બિલ આંકડા મળ્યા નથી',
+        mr:
+          entities.billedAmount != null
+            ? `पडताळलेली एकूण रक्कम: ${formatINR(entities.billedAmount)}`
+            : 'असत्यापित रक्कम — स्पष्ट बिल आकडे आढळले नाहीत',
       },
       detail: {
-        en: `Audited ${doc.customFileName ?? 'uploaded notice'} locally across ${doc.pdfPageCount ?? 1} page(s).`,
-        hi: `${doc.pdfPageCount ?? 1} पृष्ठों का स्थानीय ऑडिट पूर्ण।`,
-        gu: `${doc.pdfPageCount ?? 1} પાનાંનું લોકલ ઓડિટ પૂર્ણ.`,
-        mr: `${doc.pdfPageCount ?? 1} पानांचे स्थानिक ऑडिट पूर्ण.`,
+        en: `Processed ${doc.pdfPageCount ?? 1} page(s) using ${doc.extractionEngine === 'client_ocr' ? 'Client OCR Fallback' : 'Vector PDF Layer'}.`,
+        hi: `${doc.pdfPageCount ?? 1} पृष्ठों का स्थानीय विश्लेषण पूर्ण।`,
+        gu: `${doc.pdfPageCount ?? 1} પાનાંનું લોકલ વિશ્લેષણ પૂર્ણ.`,
+        mr: `${doc.pdfPageCount ?? 1} पानांचे स्थानिक विश्लेषण पूर्ण.`,
       },
     });
   }
 
   const hasElectricityIssue = Boolean(
-    entities.billedUnits || entities.billedEnergyCharge || entities.unauthorizedSurcharge
+    entities.billedUnits != null ||
+      entities.billedEnergyCharge != null ||
+      entities.unauthorizedSurcharge != null
   );
+  const billedAmt = entities.billedAmount;
+  const expectedAmt = entities.expectedAmount;
+  const overchargeAmt = entities.discrepancyAmount;
 
   return {
-    verdict: isBankPenalty && !hasElectricityIssue ? 'VALID_ACTION_REQUIRED' : 'OVERCHARGE_DETECTED',
+    verdict:
+      isBankPenalty && !hasElectricityIssue
+        ? 'VALID_ACTION_REQUIRED'
+        : 'OVERCHARGE_DETECTED',
     badgeText: {
-      en: isBankPenalty && !hasElectricityIssue ? 'VALID NOTICE — ACTION REQUIRED' : 'OVERCHARGE DETECTED',
-      hi: isBankPenalty && !hasElectricityIssue ? 'वैध बैंक नोटिस — कार्रवाई आवश्यक' : 'अतिरिक्त शुल्क (OVERCHARGE) पाया गया',
-      gu: isBankPenalty && !hasElectricityIssue ? 'માન્ય બેંક નોટિસ — કાર્યવાહી જરૂરી' : 'વધારાનું બિલ (OVERCHARGE) પકડાયું',
-      mr: isBankPenalty && !hasElectricityIssue ? 'वैध बँक नोटीस — कार्यवाही आवश्यक' : 'जादा आकारणी (OVERCHARGE) आढळली',
+      en:
+        isBankPenalty && !hasElectricityIssue
+          ? 'VALID NOTICE — ACTION REQUIRED'
+          : overchargeAmt != null && overchargeAmt > 0
+            ? 'OVERCHARGE DETECTED'
+            : 'DOCUMENT DECODED',
+      hi:
+        isBankPenalty && !hasElectricityIssue
+          ? 'वैध बैंक नोटिस — कार्रवाई आवश्यक'
+          : 'ऑडिट पूर्ण',
+      gu:
+        isBankPenalty && !hasElectricityIssue
+          ? 'માન્ય બેંક નોટિસ — કાર્યવાહી જરૂરી'
+          : 'ઓડિટ પૂર્ણ',
+      mr:
+        isBankPenalty && !hasElectricityIssue
+          ? 'वैध बँक नोटीस — कार्यवाही आवश्यक'
+          : 'ऑडिट पूर्ण',
     },
     headline: {
-      en: `${formatINR(entities.discrepancyAmount)} Estimated Overcharge${spikeMultiplier ? ` (${spikeMultiplier}x Consumption Spike)` : ''}`,
-      hi: `अनुमानित ${formatINR(entities.discrepancyAmount)} अतिरिक्त वसूली${spikeMultiplier ? ` (${spikeMultiplier}x खपत उछाल)` : ''}`,
-      gu: `અંદાજિત ${formatINR(entities.discrepancyAmount)} વધારાની વસૂલાત${spikeMultiplier ? ` (${spikeMultiplier}x વપરાશ ઉછાળો)` : ''}`,
-      mr: `अंदाजे ${formatINR(entities.discrepancyAmount)} जादा आकारणी${spikeMultiplier ? ` (${spikeMultiplier}x वापर वाढ)` : ''}`,
+      en:
+        overchargeAmt != null && overchargeAmt > 0
+          ? `${formatINR(overchargeAmt)} Estimated Overcharge${spikeMultiplier ? ` (${spikeMultiplier}x Consumption Spike)` : ''}`
+          : billedAmt != null
+            ? `Decoded Bill Total: ${formatINR(billedAmt)}`
+            : 'Document Decoded — Review Extracted Fields',
+      hi:
+        overchargeAmt != null && overchargeAmt > 0
+          ? `अनुमानित ${formatINR(overchargeAmt)} अतिरिक्त वसूली${spikeMultiplier ? ` (${spikeMultiplier}x खपत उछाल)` : ''}`
+          : `निकाली गई कुल राशि: ${formatINR(billedAmt)}`,
+      gu:
+        overchargeAmt != null && overchargeAmt > 0
+          ? `અંદાજિત ${formatINR(overchargeAmt)} વધારાની વસૂલાત${spikeMultiplier ? ` (${spikeMultiplier}x વપરાશ ઉછાળો)` : ''}`
+          : `મેળવેલ કુલ રકમ: ${formatINR(billedAmt)}`,
+      mr:
+        overchargeAmt != null && overchargeAmt > 0
+          ? `अंदाजे ${formatINR(overchargeAmt)} जादा आकारणी${spikeMultiplier ? ` (${spikeMultiplier}x वापर वाढ)` : ''}`
+          : `काढलेली एकूण रक्कम: ${formatINR(billedAmt)}`,
     },
     subheadline: {
-      en: `Billed: ${formatINR(entities.billedAmount)} vs Expected: ${formatINR(entities.expectedAmount)} = ${formatINR(entities.discrepancyAmount)} Discrepancy`,
-      hi: `बिल: ${formatINR(entities.billedAmount)} बनाम अपेक्षित: ${formatINR(entities.expectedAmount)} = ${formatINR(entities.discrepancyAmount)} अंतर`,
-      gu: `બિલ: ${formatINR(entities.billedAmount)} વિરુદ્ધ અપેક્ષિત: ${formatINR(entities.expectedAmount)} = ${formatINR(entities.discrepancyAmount)} તફાવત`,
-      mr: `बिल: ${formatINR(entities.billedAmount)} विरुद्ध अपेक्षित: ${formatINR(entities.expectedAmount)} = ${formatINR(entities.discrepancyAmount)} तफावत`,
+      en: `Charged: ${formatINR(billedAmt)} · Expected: ${formatINR(expectedAmt)} · Discrepancy: ${formatINR(overchargeAmt)}`,
+      hi: `मांगी राशि: ${formatINR(billedAmt)} · अपेक्षित: ${formatINR(expectedAmt)} · अंतर: ${formatINR(overchargeAmt)}`,
+      gu: `વસૂલેલ: ${formatINR(billedAmt)} · અપેક્ષિત: ${formatINR(expectedAmt)} · તફાવત: ${formatINR(overchargeAmt)}`,
+      mr: `आकारलेले: ${formatINR(billedAmt)} · अपेक्षित: ${formatINR(expectedAmt)} · तफावत: ${formatINR(overchargeAmt)}`,
     },
-    billedAmount: entities.billedAmount,
-    expectedAmount: entities.expectedAmount,
-    overchargeAmount: entities.discrepancyAmount,
+    billedAmount: billedAmt,
+    expectedAmount: expectedAmt,
+    overchargeAmount: overchargeAmt,
     spikeMultiplier,
-    recommendedPayableAmount: entities.historicalAvgAmount ?? entities.expectedAmount,
+    recommendedPayableAmount:
+      entities.historicalAvgAmount ?? expectedAmt ?? billedAmt,
     redFlags: dynamicFlags,
     statutoryCitations: hasElectricityIssue
       ? [

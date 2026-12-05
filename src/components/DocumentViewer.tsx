@@ -10,7 +10,12 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { BoxSeverity, LanguageCode, SampleDocument } from '../types';
+import {
+  BoxSeverity,
+  LanguageCode,
+  RenderedPdfPage,
+  SampleDocument,
+} from '../types';
 import { UI_LABELS } from '../utils/i18n';
 import { FacsimileDocument } from './FacsimileDocument';
 
@@ -49,6 +54,39 @@ const SEVERITY_COLORS: Record<
     fill: 'rgba(55, 48, 163, 0.12)',
     badgeBg: '#3730A3',
   },
+};
+
+/**
+ * Renders a real extracted PDF / image page onto an HTML5 <canvas>.
+ */
+const PdfPageCanvas: React.FC<{ page: RenderedPdfPage }> = ({ page }) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const img = new Image();
+    img.onload = () => {
+      canvas.width = page.width;
+      canvas.height = page.height;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    };
+    img.src = page.imageUrl;
+  }, [page]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      width={page.width}
+      height={page.height}
+      aria-label={`Uploaded document page ${page.pageNumber}`}
+      className="w-full h-auto block bg-white"
+    />
+  );
 };
 
 export const DocumentViewer: React.FC<DocumentViewerProps> = ({
@@ -100,6 +138,29 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
   const handleZoomIn = () => setZoomPct((z) => Math.min(145, z + 15));
   const handleFitWidth = () => setZoomPct(100);
 
+  const engineBadge =
+    doc.extractionEngine === 'client_ocr'
+      ? {
+          text: 'Client OCR Fallback Verified',
+          bg: 'var(--warning-soft)',
+          border: 'var(--warning-border)',
+          color: 'var(--warning-text)',
+        }
+      : doc.extractionEngine === 'vector_pdf' ||
+          doc.extractionEngine === 'mixed_pdf_ocr'
+        ? {
+            text:
+              doc.extractionEngine === 'mixed_pdf_ocr'
+                ? 'Vector + Client OCR Verified'
+                : 'Vector PDF Layer Verified',
+            bg: 'var(--success-soft)',
+            border: 'var(--success-border)',
+            color: 'var(--success-text)',
+          }
+        : null;
+
+  const hasRenderedPdfPages = Boolean(doc.pdfPages && doc.pdfPages.length > 0);
+
   return (
     <div
       className="rounded-2xl border overflow-hidden flex flex-col transition-colors duration-150"
@@ -136,9 +197,9 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
         )}
       </button>
 
-      {/* Main Viewer Body (always visible on lg+, collapsible on mobile) */}
+      {/* Main Viewer Body */}
       <div className={`${mobileExpanded ? 'flex' : 'hidden'} lg:flex flex-col`}>
-        {/* Small Viewer Toolbar: Title + Zoom + Fit width + Original/Masked Toggle */}
+        {/* Toolbar */}
         <div
           className="px-4 py-2.5 border-b flex flex-wrap items-center justify-between gap-2"
           style={{
@@ -146,7 +207,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
             borderColor: 'var(--border-subtle)',
           }}
         >
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <ScanSearch
               className="w-4 h-4 hidden sm:block"
               style={{ color: 'var(--brand-text)' }}
@@ -158,6 +219,19 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
             >
               {labels.documentFacsimileTitle}
             </span>
+            {engineBadge && (
+              <span
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[13px] font-semibold border"
+                style={{
+                  backgroundColor: engineBadge.bg,
+                  borderColor: engineBadge.border,
+                  color: engineBadge.color,
+                }}
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{engineBadge.text}</span>
+              </span>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -259,76 +333,193 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
           </div>
         </div>
 
-        {/* Document Canvas (Click-only bounding boxes, zero hover jitter) */}
+        {/* Document Canvas Container */}
         <div
           ref={scrollContainerRef}
           className="p-3 sm:p-4 overflow-auto max-h-[680px]"
           style={{ backgroundColor: 'var(--bg-app)' }}
         >
-          <div
-            style={{ width: `${zoomPct}%`, maxWidth: zoomPct === 100 ? '100%' : 'none' }}
-            className="relative mx-auto rounded-xl overflow-hidden border bg-white transition-[width] duration-150"
-          >
-            <FacsimileDocument
-              doc={doc}
-              maskPii={maskPii}
-              scrubbedText={scrubbedText}
-            />
-
-            {/* Interactive Overlay Layer aligned to 800x1060 coordinate space */}
-            <div className="absolute inset-0 pointer-events-none">
-              {doc.boundingBoxes.map((box) => {
-                const isHighlighted = activeBboxIds.includes(box.id);
-                const style = SEVERITY_COLORS[box.severity];
+          {hasRenderedPdfPages ? (
+            <div
+              style={{
+                width: `${zoomPct}%`,
+                maxWidth: zoomPct === 100 ? '100%' : 'none',
+              }}
+              className="mx-auto space-y-4 transition-[width] duration-150"
+            >
+              {doc.pdfPages!.map((page) => {
+                const pageBoxes = doc.boundingBoxes.filter(
+                  (b) => (b.pageNumber ?? 1) === page.pageNumber && b.percentBbox
+                );
+                const pageMasks = (doc.pdfPiiMasks ?? []).filter(
+                  (m) => (m.pageNumber ?? 1) === page.pageNumber && m.percentBbox
+                );
 
                 return (
                   <div
-                    key={box.id}
-                    ref={(el) => {
-                      boxRefs.current[box.id] = el;
-                    }}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={box.label}
-                    aria-pressed={isHighlighted}
-                    onClick={() => onSelectBbox(isHighlighted ? null : box.id)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        onSelectBbox(isHighlighted ? null : box.id);
-                      }
-                    }}
-                    style={{
-                      left: `${(box.x / 800) * 100}%`,
-                      top: `${(box.y / 1060) * 100}%`,
-                      width: `${(box.width / 800) * 100}%`,
-                      height: `${(box.height / 1060) * 100}%`,
-                      borderColor: isHighlighted ? style.stroke : 'transparent',
-                      backgroundColor: isHighlighted
-                        ? style.fill
-                        : 'transparent',
-                    }}
-                    className={`absolute pointer-events-auto cursor-pointer rounded-lg border-2 transition-colors duration-150 ${
-                      isHighlighted ? 'z-20' : 'z-10'
-                    }`}
+                    key={page.pageNumber}
+                    className="relative rounded-xl overflow-hidden border bg-white shadow-sm"
+                    style={{ borderColor: 'var(--border-strong)' }}
                   >
-                    {isHighlighted && (
-                      <div
-                        style={{ backgroundColor: style.badgeBg }}
-                        className="absolute -top-7 left-1 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[13px] font-semibold text-white shadow-sm whitespace-nowrap"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>{labels.sourceLineVerified}</span>
-                      </div>
-                    )}
+                    <PdfPageCanvas page={page} />
+
+                    {/* Synchronized Transparent Overlay above HTML5 <canvas> */}
+                    <div className="absolute inset-0 pointer-events-none">
+                      {/* PII Redaction Mask Overlays */}
+                      {maskPii &&
+                        pageMasks.map((mask) => (
+                          <div
+                            key={mask.id}
+                            style={{
+                              left: `${mask.percentBbox!.x}%`,
+                              top: `${mask.percentBbox!.y}%`,
+                              width: `${Math.min(mask.percentBbox!.width, 40)}%`,
+                              height: `${Math.max(mask.percentBbox!.height, 2.4)}%`,
+                              backgroundColor: '#059669',
+                            }}
+                            className="absolute rounded px-2 flex items-center text-white font-mono text-[13px] font-bold shadow-xs z-30"
+                          >
+                            {mask.token ?? '[MASKED]'}
+                          </div>
+                        ))}
+
+                      {/* Interactive Bounding-Box Overlays */}
+                      {pageBoxes.map((box) => {
+                        const isHighlighted = activeBboxIds.includes(box.id);
+                        const style = SEVERITY_COLORS[box.severity];
+                        const pb = box.percentBbox!;
+
+                        return (
+                          <div
+                            key={box.id}
+                            ref={(el) => {
+                              boxRefs.current[box.id] = el;
+                            }}
+                            role="button"
+                            tabIndex={0}
+                            aria-label={box.label}
+                            aria-pressed={isHighlighted}
+                            onClick={() =>
+                              onSelectBbox(isHighlighted ? null : box.id)
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                onSelectBbox(isHighlighted ? null : box.id);
+                              }
+                            }}
+                            style={{
+                              left: `${pb.x}%`,
+                              top: `${pb.y}%`,
+                              width: `${pb.width}%`,
+                              height: `${pb.height}%`,
+                              borderColor: isHighlighted
+                                ? style.stroke
+                                : 'transparent',
+                              backgroundColor: isHighlighted
+                                ? style.fill
+                                : 'transparent',
+                            }}
+                            className={`absolute pointer-events-auto cursor-pointer rounded-md border-2 transition-colors duration-150 ${
+                              isHighlighted ? 'z-20' : 'z-10'
+                            }`}
+                          >
+                            {isHighlighted && (
+                              <div
+                                style={{ backgroundColor: style.badgeBg }}
+                                className="absolute -top-7 left-0 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[13px] font-semibold text-white shadow-sm whitespace-nowrap"
+                              >
+                                <CheckCircle2
+                                  className="w-3.5 h-3.5"
+                                  aria-hidden="true"
+                                />
+                                <span>
+                                  {labels.sourceLineVerified} (P.{page.pageNumber})
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 );
               })}
             </div>
-          </div>
+          ) : (
+            <div
+              style={{
+                width: `${zoomPct}%`,
+                maxWidth: zoomPct === 100 ? '100%' : 'none',
+              }}
+              className="relative mx-auto rounded-xl overflow-hidden border bg-white transition-[width] duration-150"
+            >
+              <FacsimileDocument
+                doc={doc}
+                maskPii={maskPii}
+                scrubbedText={scrubbedText}
+              />
+
+              {/* Interactive Overlay Layer aligned to 800x1060 coordinate space */}
+              <div className="absolute inset-0 pointer-events-none">
+                {doc.boundingBoxes.map((box) => {
+                  const isHighlighted = activeBboxIds.includes(box.id);
+                  const style = SEVERITY_COLORS[box.severity];
+
+                  return (
+                    <div
+                      key={box.id}
+                      ref={(el) => {
+                        boxRefs.current[box.id] = el;
+                      }}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={box.label}
+                      aria-pressed={isHighlighted}
+                      onClick={() =>
+                        onSelectBbox(isHighlighted ? null : box.id)
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onSelectBbox(isHighlighted ? null : box.id);
+                        }
+                      }}
+                      style={{
+                        left: `${(box.x / 800) * 100}%`,
+                        top: `${(box.y / 1060) * 100}%`,
+                        width: `${(box.width / 800) * 100}%`,
+                        height: `${(box.height / 1060) * 100}%`,
+                        borderColor: isHighlighted ? style.stroke : 'transparent',
+                        backgroundColor: isHighlighted
+                          ? style.fill
+                          : 'transparent',
+                      }}
+                      className={`absolute pointer-events-auto cursor-pointer rounded-lg border-2 transition-colors duration-150 ${
+                        isHighlighted ? 'z-20' : 'z-10'
+                      }`}
+                    >
+                      {isHighlighted && (
+                        <div
+                          style={{ backgroundColor: style.badgeBg }}
+                          className="absolute -top-7 left-1 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[13px] font-semibold text-white shadow-sm whitespace-nowrap"
+                        >
+                          <CheckCircle2
+                            className="w-3.5 h-3.5"
+                            aria-hidden="true"
+                          />
+                          <span>{labels.sourceLineVerified}</span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* Grounding Footer Status (fixed height, >= 13px text) */}
+        {/* Grounding Footer Status */}
         <div
           className="px-4 border-t text-[13px] flex items-center justify-between gap-2 h-[44px] overflow-hidden"
           style={{

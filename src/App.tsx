@@ -178,9 +178,11 @@ export const App: React.FC = () => {
       setActiveBboxIds([]);
       setShouldAutoScroll(false);
       setActiveTab('summary');
-    } catch {
+    } catch (err) {
       setUploadError(
-        'Could not read the uploaded file locally. Please try another PDF, image, or sample notice.'
+        err instanceof Error && err.message
+          ? err.message
+          : 'Could not read the uploaded file locally. Please try another PDF, image, or sample notice.'
       );
     } finally {
       setIsUploading(false);
