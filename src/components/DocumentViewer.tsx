@@ -1,59 +1,74 @@
-import React, { useEffect, useRef } from 'react';
-import { CheckCircle2, Crosshair, ScanSearch } from 'lucide-react';
-import { BoundingBox, BoxSeverity, LanguageCode, SampleDocument } from '../types';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Eye,
+  EyeOff,
+  Maximize2,
+  ScanSearch,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import { BoxSeverity, LanguageCode, SampleDocument } from '../types';
 import { UI_LABELS } from '../utils/i18n';
 import { FacsimileDocument } from './FacsimileDocument';
 
 interface DocumentViewerProps {
   doc: SampleDocument;
+  scrubbedText: string;
   language: LanguageCode;
   activeBboxIds: string[];
   shouldAutoScroll?: boolean;
   onSelectBbox: (bboxId: string | null) => void;
+  mobileExpanded: boolean;
+  onToggleMobileExpand: (open: boolean) => void;
 }
 
 const SEVERITY_COLORS: Record<
   BoxSeverity,
-  { stroke: string; fill: string; badgeBg: string; pill: string }
+  { stroke: string; fill: string; badgeBg: string }
 > = {
   critical: {
     stroke: '#DC2626',
     fill: 'rgba(220, 38, 38, 0.14)',
-    badgeBg: 'bg-[#DC2626] text-white',
-    pill: 'border-red-300 bg-red-50 text-red-800',
+    badgeBg: '#DC2626',
   },
   warning: {
     stroke: '#D97706',
     fill: 'rgba(217, 119, 6, 0.14)',
-    badgeBg: 'bg-[#D97706] text-white',
-    pill: 'border-amber-300 bg-amber-50 text-amber-900',
+    badgeBg: '#D97706',
   },
   verified: {
     stroke: '#059669',
     fill: 'rgba(5, 150, 105, 0.12)',
-    badgeBg: 'bg-[#059669] text-white',
-    pill: 'border-emerald-300 bg-emerald-50 text-emerald-900',
+    badgeBg: '#059669',
   },
   info: {
-    stroke: '#0284C7',
-    fill: 'rgba(2, 132, 199, 0.12)',
-    badgeBg: 'bg-sky-600 text-white',
-    pill: 'border-sky-300 bg-sky-50 text-sky-900',
+    stroke: '#3730A3',
+    fill: 'rgba(55, 48, 163, 0.12)',
+    badgeBg: '#3730A3',
   },
 };
 
 export const DocumentViewer: React.FC<DocumentViewerProps> = ({
   doc,
+  scrubbedText,
   language,
   activeBboxIds,
   shouldAutoScroll = false,
   onSelectBbox,
+  mobileExpanded,
+  onToggleMobileExpand,
 }) => {
   const labels = UI_LABELS[language];
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const boxRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
-  // Only scroll inside the document container when triggered from the right-hand cards/flags
+  const [zoomPct, setZoomPct] = useState<number>(100);
+  const [maskPii, setMaskPii] = useState<boolean>(false);
+
+  // Scroll only inside the document container when triggered from right-hand "View in document"
   useEffect(() => {
     if (!shouldAutoScroll || activeBboxIds.length === 0) return;
     const primaryId = activeBboxIds[0];
@@ -64,12 +79,12 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
     const containerRect = container.getBoundingClientRect();
     const elRect = el.getBoundingClientRect();
     const isVisible =
-      elRect.top >= containerRect.top + 32 &&
+      elRect.top >= containerRect.top + 36 &&
       elRect.bottom <= containerRect.bottom - 16;
 
     if (!isVisible) {
       const targetTop =
-        container.scrollTop + (elRect.top - containerRect.top) - 44;
+        container.scrollTop + (elRect.top - containerRect.top) - 48;
       container.scrollTo({
         top: Math.max(0, targetTop),
         behavior: 'smooth',
@@ -81,120 +96,262 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
     activeBboxIds.includes(b.id)
   );
 
+  const handleZoomOut = () => setZoomPct((z) => Math.max(75, z - 15));
+  const handleZoomIn = () => setZoomPct((z) => Math.min(145, z + 15));
+  const handleFitWidth = () => setZoomPct(100);
+
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
-      {/* Viewer Top Bar */}
-      <div className="px-4 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <ScanSearch className="w-4 h-4 text-emerald-400" />
-          <h2 className="text-sm font-bold tracking-wide">
-            {labels.documentFacsimileTitle}
-          </h2>
-        </div>
-        <span className="text-[11px] text-slate-300 flex items-center gap-1.5">
-          <Crosshair className="w-3.5 h-3.5 text-sky-400" />
-          {labels.hoverHint}
-        </span>
-      </div>
-
-      {/* Bounding Box Quick Filter Chips */}
-      <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-1.5">
-        {doc.boundingBoxes.map((box: BoundingBox) => {
-          const isHighlighted = activeBboxIds.includes(box.id);
-          const style = SEVERITY_COLORS[box.severity];
-          return (
-            <button
-              key={box.id}
-              type="button"
-              onClick={() => onSelectBbox(isHighlighted ? null : box.id)}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
-                isHighlighted
-                  ? `${style.badgeBg} border-transparent shadow-sm`
-                  : `${style.pill} hover:opacity-90`
-              }`}
-            >
-              {box.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Facsimile Canvas + Exact Coordinate Bounding-Box Overlays */}
-      <div
-        ref={scrollContainerRef}
-        className="p-3 sm:p-4 bg-slate-100/80 overflow-y-auto max-h-[820px]"
+    <div
+      className="rounded-2xl border overflow-hidden flex flex-col transition-colors duration-150"
+      style={{
+        backgroundColor: 'var(--bg-surface)',
+        borderColor: 'var(--border-subtle)',
+        boxShadow: 'var(--shadow-card)',
+      }}
+    >
+      {/* Mobile Collapsible Header (< lg) */}
+      <button
+        type="button"
+        onClick={() => onToggleMobileExpand(!mobileExpanded)}
+        aria-expanded={mobileExpanded}
+        className="lg:hidden w-full px-4 py-3.5 flex items-center justify-between gap-2 text-left border-b"
+        style={{
+          backgroundColor: 'var(--bg-surface)',
+          borderColor: mobileExpanded ? 'var(--border-subtle)' : 'transparent',
+          color: 'var(--text-primary)',
+        }}
       >
-        <div className="relative w-full max-w-[740px] mx-auto rounded-xl overflow-hidden shadow-md border border-slate-300 bg-white">
-          <FacsimileDocument doc={doc} />
+        <span className="inline-flex items-center gap-2 text-[15px] font-semibold">
+          <ScanSearch
+            className="w-4 h-4"
+            style={{ color: 'var(--brand-text)' }}
+            aria-hidden="true"
+          />
+          <span>{labels.viewOriginalNoticeMobile}</span>
+        </span>
+        {mobileExpanded ? (
+          <ChevronUp className="w-5 h-5" style={{ color: 'var(--text-muted)' }} />
+        ) : (
+          <ChevronDown className="w-5 h-5" style={{ color: 'var(--text-muted)' }} />
+        )}
+      </button>
 
-          {/* Interactive Overlay Layer aligned to 800x1060 coordinate space */}
-          <div className="absolute inset-0 pointer-events-none">
-            {doc.boundingBoxes.map((box) => {
-              const isHighlighted = activeBboxIds.includes(box.id);
-              const style = SEVERITY_COLORS[box.severity];
-
-              const leftPct = `${(box.x / 800) * 100}%`;
-              const topPct = `${(box.y / 1060) * 100}%`;
-              const widthPct = `${(box.width / 800) * 100}%`;
-              const heightPct = `${(box.height / 1060) * 100}%`;
-
-              return (
-                <div
-                  key={box.id}
-                  ref={(el) => {
-                    boxRefs.current[box.id] = el;
-                  }}
-                  onClick={() => onSelectBbox(isHighlighted ? null : box.id)}
-                  style={{
-                    left: leftPct,
-                    top: topPct,
-                    width: widthPct,
-                    height: heightPct,
-                    borderColor: style.stroke,
-                    backgroundColor: isHighlighted
-                      ? style.fill
-                      : 'rgba(255,255,255,0.01)',
-                  }}
-                  className={`absolute pointer-events-auto cursor-pointer rounded-md border-2 transition-colors duration-150 ${
-                    isHighlighted
-                      ? 'ring-2 ring-amber-400/70 z-20'
-                      : 'border-dashed opacity-70 hover:opacity-100 z-10'
-                  }`}
-                >
-                  {/* Connecting Badge: Source Line Verified */}
-                  {isHighlighted && (
-                    <div
-                      className={`absolute -top-7 left-1 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold shadow-md whitespace-nowrap ${style.badgeBg}`}
-                    >
-                      <CheckCircle2 className="w-3 h-3" />
-                      <span>{labels.sourceLineVerified}</span>
-                      <span className="opacity-85 font-mono text-[10px]">
-                        [{box.x},{box.y},{box.width},{box.height}]
-                      </span>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      {/* Active Grounding Footer Bar (fixed height prevents layout shift) */}
-      <div className="px-4 bg-slate-50 border-t border-slate-200 text-xs text-slate-600 flex items-center justify-between gap-2 h-[44px] overflow-hidden">
-        {activeBoxes.length > 0 ? (
-          <div className="flex items-center gap-2 font-medium text-slate-800 min-w-0">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span className="truncate">
-              <strong className="text-[#0F172A]">{activeBoxes[0].label}:</strong>{' '}
-              {activeBoxes[0].sourceLine}
+      {/* Main Viewer Body (always visible on lg+, collapsible on mobile) */}
+      <div className={`${mobileExpanded ? 'flex' : 'hidden'} lg:flex flex-col`}>
+        {/* Small Viewer Toolbar: Title + Zoom + Fit width + Original/Masked Toggle */}
+        <div
+          className="px-4 py-2.5 border-b flex flex-wrap items-center justify-between gap-2"
+          style={{
+            backgroundColor: 'var(--bg-subtle)',
+            borderColor: 'var(--border-subtle)',
+          }}
+        >
+          <div className="flex items-center gap-2">
+            <ScanSearch
+              className="w-4 h-4 hidden sm:block"
+              style={{ color: 'var(--brand-text)' }}
+              aria-hidden="true"
+            />
+            <span
+              className="text-[14px] font-semibold"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              {labels.documentFacsimileTitle}
             </span>
           </div>
-        ) : (
-          <span className="truncate">
-            {doc.boundingBoxes.length} forensic source zones indexed • Zero-hallucination coordinate lock
-          </span>
-        )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Zoom Controls */}
+            <div
+              className="inline-flex items-center rounded-xl border p-0.5"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                borderColor: 'var(--border-subtle)',
+              }}
+            >
+              <button
+                type="button"
+                onClick={handleZoomOut}
+                aria-label="Zoom out"
+                title="Zoom out"
+                className="p-1.5 rounded-lg transition-colors hover:opacity-80"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                <ZoomOut className="w-4 h-4" />
+              </button>
+              <span
+                className="px-2 text-[13px] font-mono font-semibold"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                {zoomPct}%
+              </span>
+              <button
+                type="button"
+                onClick={handleZoomIn}
+                aria-label="Zoom in"
+                title="Zoom in"
+                className="p-1.5 rounded-lg transition-colors hover:opacity-80"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                <ZoomIn className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handleFitWidth}
+                aria-label={labels.fitWidth}
+                title={labels.fitWidth}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[13px] font-medium transition-colors hover:opacity-80 border-l"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">{labels.fitWidth}</span>
+              </button>
+            </div>
+
+            {/* Original / Masked Segmented Toggle */}
+            <div
+              role="group"
+              aria-label="Document PII display mode"
+              className="inline-flex items-center rounded-xl border p-0.5"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                borderColor: 'var(--border-subtle)',
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setMaskPii(false)}
+                aria-pressed={!maskPii}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[13px] font-semibold transition-colors duration-150"
+                style={
+                  !maskPii
+                    ? {
+                        backgroundColor: 'var(--brand-primary)',
+                        color: '#FFFFFF',
+                      }
+                    : { color: 'var(--text-secondary)' }
+                }
+              >
+                <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{labels.originalMode}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMaskPii(true)}
+                aria-pressed={maskPii}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[13px] font-semibold transition-colors duration-150"
+                style={
+                  maskPii
+                    ? {
+                        backgroundColor: 'var(--success)',
+                        color: '#FFFFFF',
+                      }
+                    : { color: 'var(--text-secondary)' }
+                }
+              >
+                <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{labels.maskedMode}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Document Canvas (Click-only bounding boxes, zero hover jitter) */}
+        <div
+          ref={scrollContainerRef}
+          className="p-3 sm:p-4 overflow-auto max-h-[680px]"
+          style={{ backgroundColor: 'var(--bg-app)' }}
+        >
+          <div
+            style={{ width: `${zoomPct}%`, maxWidth: zoomPct === 100 ? '100%' : 'none' }}
+            className="relative mx-auto rounded-xl overflow-hidden border bg-white transition-[width] duration-150"
+          >
+            <FacsimileDocument
+              doc={doc}
+              maskPii={maskPii}
+              scrubbedText={scrubbedText}
+            />
+
+            {/* Interactive Overlay Layer aligned to 800x1060 coordinate space */}
+            <div className="absolute inset-0 pointer-events-none">
+              {doc.boundingBoxes.map((box) => {
+                const isHighlighted = activeBboxIds.includes(box.id);
+                const style = SEVERITY_COLORS[box.severity];
+
+                return (
+                  <div
+                    key={box.id}
+                    ref={(el) => {
+                      boxRefs.current[box.id] = el;
+                    }}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={box.label}
+                    aria-pressed={isHighlighted}
+                    onClick={() => onSelectBbox(isHighlighted ? null : box.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onSelectBbox(isHighlighted ? null : box.id);
+                      }
+                    }}
+                    style={{
+                      left: `${(box.x / 800) * 100}%`,
+                      top: `${(box.y / 1060) * 100}%`,
+                      width: `${(box.width / 800) * 100}%`,
+                      height: `${(box.height / 1060) * 100}%`,
+                      borderColor: isHighlighted ? style.stroke : 'transparent',
+                      backgroundColor: isHighlighted
+                        ? style.fill
+                        : 'transparent',
+                    }}
+                    className={`absolute pointer-events-auto cursor-pointer rounded-lg border-2 transition-colors duration-150 ${
+                      isHighlighted ? 'z-20' : 'z-10'
+                    }`}
+                  >
+                    {isHighlighted && (
+                      <div
+                        style={{ backgroundColor: style.badgeBg }}
+                        className="absolute -top-7 left-1 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[13px] font-semibold text-white shadow-sm whitespace-nowrap"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{labels.sourceLineVerified}</span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Grounding Footer Status (fixed height, >= 13px text) */}
+        <div
+          className="px-4 border-t text-[13px] flex items-center justify-between gap-2 h-[44px] overflow-hidden"
+          style={{
+            backgroundColor: 'var(--bg-subtle)',
+            borderColor: 'var(--border-subtle)',
+            color: 'var(--text-secondary)',
+          }}
+        >
+          {activeBoxes.length > 0 ? (
+            <div className="flex items-center gap-2 font-medium min-w-0">
+              <CheckCircle2
+                className="w-4 h-4 shrink-0"
+                style={{ color: 'var(--success)' }}
+                aria-hidden="true"
+              />
+              <span className="truncate" style={{ color: 'var(--text-primary)' }}>
+                {activeBoxes[0].sourceLine}
+              </span>
+            </div>
+          ) : (
+            <span className="truncate">{labels.hoverHint}</span>
+          )}
+        </div>
       </div>
     </div>
   );

@@ -3,13 +3,19 @@ import { SampleDocument } from '../types';
 
 interface FacsimileDocumentProps {
   doc: SampleDocument;
+  maskPii?: boolean;
+  scrubbedText?: string;
 }
 
 /**
  * Renders crisp, offline-ready HTML/SVG facsimile document sheets in a fixed
  * 800x1060 coordinate space so bounding boxes align with sub-pixel precision.
  */
-export const FacsimileDocument: React.FC<FacsimileDocumentProps> = ({ doc }) => {
+export const FacsimileDocument: React.FC<FacsimileDocumentProps> = ({
+  doc,
+  maskPii = false,
+  scrubbedText,
+}) => {
   if (doc.kind === 'custom_upload' && doc.customImageUrl) {
     return (
       <svg
@@ -27,12 +33,21 @@ export const FacsimileDocument: React.FC<FacsimileDocumentProps> = ({ doc }) => 
           height="1012"
           preserveAspectRatio="xMidYMid meet"
         />
+        {maskPii && (
+          <g>
+            <rect x="44" y="44" width="230" height="36" rx="8" fill="#059669" />
+            <text x="159" y="67" textAnchor="middle" fill="#FFFFFF" fontSize="14" fontWeight="700">
+              PII MASKED LOCALLY
+            </text>
+          </g>
+        )}
       </svg>
     );
   }
 
   if (doc.kind === 'custom_upload') {
-    const lines = doc.rawText.split('\n').slice(0, 26);
+    const source = maskPii && scrubbedText ? scrubbedText : doc.rawText;
+    const lines = source.split('\n').slice(0, 26);
     return (
       <svg
         viewBox="0 0 800 1060"
@@ -110,16 +125,18 @@ export const FacsimileDocument: React.FC<FacsimileDocumentProps> = ({ doc }) => 
         {/* Consumer & Billing Info Block (bbox-dgvcl-header: x=34 y=168 w=732 h=112) */}
         <rect x="38" y="172" width="724" height="104" rx="4" fill="#F8FAFC" stroke="#CBD5E1" strokeWidth="1.5" />
         <text x="54" y="200" fill="#475569" fontSize="12" fontWeight="700">CONSUMER NAME</text>
-        <text x="54" y="222" fill="#0F172A" fontSize="17" fontWeight="800">Rameshbhai Patel</text>
+        <text x="54" y="222" fill={maskPii ? '#059669' : '#0F172A'} fontSize="17" fontWeight="800">
+          {maskPii ? '[CITIZEN_NAME]' : 'Rameshbhai Patel'}
+        </text>
         <text x="54" y="246" fill="#334155" fontSize="13">14, Shantinagar Society, Adajan, Surat - 395009</text>
-        <text x="54" y="266" fill="#0F172A" fontSize="13" fontFamily="JetBrains Mono, monospace">
-          Registered Mobile: +91 98250 41920
+        <text x="54" y="266" fill={maskPii ? '#059669' : '#0F172A'} fontSize="13" fontFamily="JetBrains Mono, monospace">
+          Registered Mobile: {maskPii ? '[PHONE_1]' : '+91 98250 41920'}
         </text>
 
         <line x1="455" y1="184" x2="455" y2="266" stroke="#CBD5E1" strokeWidth="1.5" />
         <text x="476" y="200" fill="#475569" fontSize="12" fontWeight="700">CONSUMER NO.</text>
-        <text x="476" y="224" fill="#0F172A" fontSize="20" fontWeight="800" fontFamily="JetBrains Mono, monospace">
-          4829104421
+        <text x="476" y="224" fill={maskPii ? '#059669' : '#0F172A'} fontSize="20" fontWeight="800" fontFamily="JetBrains Mono, monospace">
+          {maskPii ? '[CONSUMER_1]' : '4829104421'}
         </text>
         <text x="476" y="248" fill="#475569" fontSize="12" fontWeight="700">BILLING CYCLE</text>
         <text x="476" y="266" fill="#0F172A" fontSize="14" fontWeight="700">
@@ -209,7 +226,7 @@ export const FacsimileDocument: React.FC<FacsimileDocumentProps> = ({ doc }) => 
             <rect key={i} x={bx} y="0" width={i % 3 === 0 ? 4 : 2} height="54" fill="#0F172A" />
           ))}
           <text x="0" y="72" fill="#64748B" fontSize="11" fontFamily="JetBrains Mono, monospace">
-            4829104421-DGVCL-20261203-6480
+            {maskPii ? '[CONSUMER_1]-DGVCL-20261203-6480' : '4829104421-DGVCL-20261203-6480'}
           </text>
         </g>
 
@@ -261,14 +278,16 @@ export const FacsimileDocument: React.FC<FacsimileDocumentProps> = ({ doc }) => 
         {/* Victim PII Block (bbox-scam-pii: x=34 y=230 w=732 h=84) */}
         <rect x="38" y="234" width="724" height="76" rx="4" fill="#F8FAFC" stroke="#CBD5E1" strokeWidth="1.5" />
         <text x="58" y="262" fill="#475569" fontSize="12" fontWeight="700">ADDRESSED TO ACCOUNT HOLDER</text>
-        <text x="58" y="288" fill="#0F172A" fontSize="18" fontWeight="800">Rajesh Kumar Sharma</text>
+        <text x="58" y="288" fill={maskPii ? '#059669' : '#0F172A'} fontSize="18" fontWeight="800">
+          {maskPii ? '[CITIZEN_NAME]' : 'Rajesh Kumar Sharma'}
+        </text>
         <text x="380" y="262" fill="#475569" fontSize="12" fontWeight="700">ACCOUNT NO.</text>
-        <text x="380" y="288" fill="#0F172A" fontSize="16" fontWeight="800" fontFamily="JetBrains Mono, monospace">
-          30948271654
+        <text x="380" y="288" fill={maskPii ? '#059669' : '#0F172A'} fontSize="16" fontWeight="800" fontFamily="JetBrains Mono, monospace">
+          {maskPii ? '[ACCT_1]' : '30948271654'}
         </text>
         <text x="580" y="262" fill="#475569" fontSize="12" fontWeight="700">LINKED PAN</text>
-        <text x="580" y="288" fill="#0F172A" fontSize="16" fontWeight="800" fontFamily="JetBrains Mono, monospace">
-          ABCDE1234F
+        <text x="580" y="288" fill={maskPii ? '#059669' : '#0F172A'} fontSize="16" fontWeight="800" fontFamily="JetBrains Mono, monospace">
+          {maskPii ? '[PAN_1]' : 'ABCDE1234F'}
         </text>
 
         {/* Threat & Panic Deadline Block (bbox-scam-deadline: x=34 y=392 w=732 h=146) */}
@@ -277,7 +296,7 @@ export const FacsimileDocument: React.FC<FacsimileDocumentProps> = ({ doc }) => 
           NOTICE OF IMMINENT PERMANENT ACCOUNT FREEZE
         </text>
         <text x="58" y="456" fill="#1E293B" fontSize="14">
-          Your savings account 30948271654 has been flagged for incomplete Central KYC verification.
+          Your savings account {maskPii ? '[ACCT_1]' : '30948271654'} has been flagged for incomplete Central KYC verification.
         </text>
         <text x="58" y="482" fill="#DC2626" fontSize="15" fontWeight="800">
           To prevent PERMANENT ACCOUNT FREEZE within 24 HOURS, you must remit a
@@ -359,9 +378,11 @@ export const FacsimileDocument: React.FC<FacsimileDocumentProps> = ({ doc }) => 
       {/* Bank Reference & Customer Block (bbox-bank-header: x=34 y=162 w=732 h=110) */}
       <rect x="38" y="166" width="724" height="102" rx="4" fill="#F8FAFC" stroke="#CBD5E1" strokeWidth="1.5" />
       <text x="56" y="194" fill="#475569" fontSize="12" fontWeight="700">CUSTOMER NAME</text>
-      <text x="56" y="218" fill="#0F172A" fontSize="18" fontWeight="800">Meera Deshmukh</text>
-      <text x="56" y="246" fill="#334155" fontSize="13" fontFamily="JetBrains Mono, monospace">
-        Mobile: +91 98201 77412   |   Issue Date: 01 Dec 2026
+      <text x="56" y="218" fill={maskPii ? '#059669' : '#0F172A'} fontSize="18" fontWeight="800">
+        {maskPii ? '[CITIZEN_NAME]' : 'Meera Deshmukh'}
+      </text>
+      <text x="56" y="246" fill={maskPii ? '#059669' : '#334155'} fontSize="13" fontFamily="JetBrains Mono, monospace">
+        Mobile: {maskPii ? '[PHONE_1]' : '+91 98201 77412'}   |   Issue Date: 01 Dec 2026
       </text>
 
       <line x1="430" y1="178" x2="430" y2="256" stroke="#CBD5E1" strokeWidth="1.5" />
@@ -370,8 +391,8 @@ export const FacsimileDocument: React.FC<FacsimileDocumentProps> = ({ doc }) => 
         HDFC/CHG/2026/8841
       </text>
       <text x="452" y="240" fill="#475569" fontSize="12" fontWeight="700">SAVINGS ACCOUNT NO.</text>
-      <text x="452" y="258" fill="#0F172A" fontSize="16" fontWeight="800" fontFamily="JetBrains Mono, monospace">
-        501002948172
+      <text x="452" y="258" fill={maskPii ? '#059669' : '#0F172A'} fontSize="16" fontWeight="800" fontFamily="JetBrains Mono, monospace">
+        {maskPii ? '[ACCT_1]' : '501002948172'}
       </text>
 
       {/* Section Title */}

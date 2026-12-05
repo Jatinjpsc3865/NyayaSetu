@@ -2,18 +2,109 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  /* Surface & Neutrals (Light Theme) */
+  --bg-app: #F8FAFC;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F1F5F9;
+  --bg-hover: #E2E8F0;
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --text-muted: #64748B;
+  --border-subtle: #E2E8F0;
+  --border-strong: #CBD5E1;
+
+  /* Single Brand Color (Deep Indigo) */
+  --brand-primary: #3730A3;
+  --brand-hover: #312E81;
+  --brand-soft: #EEF2FF;
+  --brand-text: #3730A3;
+
+  /* Fixed Semantic Colors */
+  --danger: #DC2626;
+  --danger-soft: #FEF2F2;
+  --danger-border: #FECACA;
+  --danger-text: #991B1B;
+
+  --warning: #D97706;
+  --warning-soft: #FFFBEB;
+  --warning-border: #FDE68A;
+  --warning-text: #92400E;
+
+  --success: #059669;
+  --success-soft: #ECFDF5;
+  --success-border: #A7F3D0;
+  --success-text: #065F46;
+
+  /* Shadows & Radii */
+  --shadow-card: 0 1px 3px 0 rgba(15, 23, 42, 0.06), 0 1px 2px -1px rgba(15, 23, 42, 0.04);
+  --shadow-elevated: 0 10px 25px -5px rgba(15, 23, 42, 0.08), 0 4px 10px -6px rgba(15, 23, 42, 0.05);
+}
+
+.dark {
+  --bg-app: #0B1120;
+  --bg-surface: #111827;
+  --bg-subtle: #1E293B;
+  --bg-hover: #334155;
+  --text-primary: #F8FAFC;
+  --text-secondary: #CBD5E1;
+  --text-muted: #94A3B8;
+  --border-subtle: #1E293B;
+  --border-strong: #334155;
+
+  --brand-primary: #6366F1;
+  --brand-hover: #4F46E5;
+  --brand-soft: rgba(99, 102, 241, 0.16);
+  --brand-text: #A5B4FC;
+
+  --danger: #EF4444;
+  --danger-soft: rgba(239, 68, 68, 0.14);
+  --danger-border: rgba(239, 68, 68, 0.35);
+  --danger-text: #FCA5A5;
+
+  --warning: #F59E0B;
+  --warning-soft: rgba(245, 158, 11, 0.14);
+  --warning-border: rgba(245, 158, 11, 0.35);
+  --warning-text: #FCD34D;
+
+  --success: #10B981;
+  --success-soft: rgba(16, 185, 129, 0.14);
+  --success-border: rgba(16, 185, 129, 0.35);
+  --success-text: #6EE7B7;
+
+  --shadow-card: 0 1px 3px 0 rgba(0, 0, 0, 0.35);
+  --shadow-elevated: 0 12px 28px -6px rgba(0, 0, 0, 0.5);
+}
+
 @layer base {
   html {
+    font-family: 'Inter', 'Plus Jakarta Sans', 'Noto Sans Devanagari', 'Noto Sans Gujarati', system-ui, -apple-system, sans-serif;
+    font-size: 16px;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    background-color: var(--bg-app);
+    color: var(--text-primary);
+  }
+
+  body {
+    background-color: var(--bg-app);
+    color: var(--text-primary);
+    transition: background-color 180ms ease, color 180ms ease;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--brand-primary);
+    outline-offset: 2px;
   }
 }
 
-@keyframes pulseRing {
-  0%, 100% {
-    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.45);
+@keyframes tabFadeSlide {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
   }
-  50% {
-    box-shadow: 0 0 0 8px rgba(220, 38, 38, 0);
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 
@@ -26,8 +117,8 @@
   }
 }
 
-.bbox-active-pulse {
-  animation: pulseRing 1.4s ease-in-out infinite;
+.animate-tab-enter {
+  animation: tabFadeSlide 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .voice-bar {

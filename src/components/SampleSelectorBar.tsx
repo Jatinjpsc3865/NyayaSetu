@@ -1,33 +1,41 @@
 import React, { useRef, useState } from 'react';
 import {
+  AlertCircle,
   AlertOctagon,
+  ChevronDown,
   FileText,
-  Globe,
   Landmark,
   UploadCloud,
+  X,
   Zap,
 } from 'lucide-react';
 import { LanguageCode, SampleDocument } from '../types';
-import { LANGUAGES, UI_LABELS } from '../utils/i18n';
+import { UI_LABELS } from '../utils/i18n';
 
 interface SampleSelectorBarProps {
   samples: SampleDocument[];
-  activeDocId: string;
+  activeDoc: SampleDocument | null;
   language: LanguageCode;
+  isExpanded: boolean;
+  onToggleExpand: (expanded: boolean) => void;
   onSelectSample: (doc: SampleDocument) => void;
-  onLanguageChange: (lang: LanguageCode) => void;
+  onClearNotice: () => void;
   onFileUpload: (file: File) => void;
   isUploading: boolean;
+  uploadError: string | null;
 }
 
 export const SampleSelectorBar: React.FC<SampleSelectorBarProps> = ({
   samples,
-  activeDocId,
+  activeDoc,
   language,
+  isExpanded,
+  onToggleExpand,
   onSelectSample,
-  onLanguageChange,
+  onClearNotice,
   onFileUpload,
   isUploading,
+  uploadError,
 }) => {
   const labels = UI_LABELS[language];
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -45,169 +53,235 @@ export const SampleSelectorBar: React.FC<SampleSelectorBarProps> = ({
   const getSampleIcon = (kind: SampleDocument['kind']) => {
     switch (kind) {
       case 'electricity_bill':
-        return <Zap className="w-4 h-4 text-amber-600" />;
+        return <Zap className="w-4 h-4 shrink-0" style={{ color: 'var(--warning)' }} />;
       case 'kyc_scam':
-        return <AlertOctagon className="w-4 h-4 text-red-600" />;
+        return <AlertOctagon className="w-4 h-4 shrink-0" style={{ color: 'var(--danger)' }} />;
       case 'bank_penalty':
-        return <Landmark className="w-4 h-4 text-sky-700" />;
+        return <Landmark className="w-4 h-4 shrink-0" style={{ color: 'var(--brand-text)' }} />;
       default:
-        return <FileText className="w-4 h-4 text-slate-600" />;
+        return <FileText className="w-4 h-4 shrink-0" style={{ color: 'var(--text-secondary)' }} />;
     }
   };
 
+  // Collapsed compact bar when a notice is loaded and user isn't changing it
+  if (activeDoc && !isExpanded) {
+    return (
+      <section
+        aria-label="Active notice"
+        className="rounded-2xl border px-4 py-3 flex items-center justify-between gap-3 transition-all duration-150"
+        style={{
+          backgroundColor: 'var(--bg-surface)',
+          borderColor: 'var(--border-subtle)',
+          boxShadow: 'var(--shadow-card)',
+        }}
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div
+            className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+            style={{ backgroundColor: 'var(--bg-subtle)' }}
+          >
+            {getSampleIcon(activeDoc.kind)}
+          </div>
+          <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span
+              className="text-[15px] font-semibold truncate"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              {activeDoc.shortTitle[language]}
+            </span>
+            <span
+              className="text-[13px] hidden sm:inline truncate"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              · {activeDoc.entities.issuerName}
+            </span>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onToggleExpand(true)}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[14px] font-semibold transition-colors duration-150 shrink-0"
+          style={{
+            backgroundColor: 'var(--bg-subtle)',
+            color: 'var(--brand-text)',
+          }}
+        >
+          <span>{labels.changeNotice}</span>
+          <ChevronDown className="w-4 h-4" aria-hidden="true" />
+        </button>
+      </section>
+    );
+  }
+
   return (
-    <section className="bg-white border-b border-slate-200 shadow-sm">
-      <div className="max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-8 py-4">
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-          {/* Left: Load Sample Notice + 3 Sample Cards + Upload Zone */}
-          <div className="flex-1">
-            <div className="flex items-center justify-between mb-2.5">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                <FileText className="w-3.5 h-3.5 text-[#0F172A]" />
-                {labels.loadSampleHeading}
-              </span>
+    <section
+      aria-label={labels.uploadMainTitle}
+      className="rounded-2xl border p-5 sm:p-6 space-y-5 animate-tab-enter"
+      style={{
+        backgroundColor: 'var(--bg-surface)',
+        borderColor: 'var(--border-subtle)',
+        boxShadow: 'var(--shadow-card)',
+      }}
+    >
+      {/* Top close bar if collapsing back to already-loaded notice */}
+      {activeDoc && (
+        <div className="flex items-center justify-between gap-2">
+          <span
+            className="text-[13px] font-semibold uppercase tracking-wider"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            {labels.loadSampleHeading}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClearNotice}
+              className="text-[13px] font-medium px-2.5 py-1 rounded-lg transition-colors"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              {labels.clearNotice}
+            </button>
+            <button
+              type="button"
+              onClick={() => onToggleExpand(false)}
+              aria-label={labels.closeBtn}
+              className="p-1.5 rounded-lg transition-colors"
+              style={{
+                backgroundColor: 'var(--bg-subtle)',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
-              {/* Mobile Language Switcher */}
-              <div className="flex xl:hidden items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200">
-                {LANGUAGES.map((lang) => (
-                  <button
-                    key={lang.code}
-                    type="button"
-                    onClick={() => onLanguageChange(lang.code)}
-                    className={`px-2.5 py-1 rounded-md text-xs font-bold transition-all ${
-                      language === lang.code
-                        ? 'bg-[#0F172A] text-white shadow-sm'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {lang.shortLabel}
-                  </button>
-                ))}
-              </div>
-            </div>
+      {/* Main Drag-and-Drop Dropzone */}
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          setIsDragOver(true);
+        }}
+        onDragLeave={() => setIsDragOver(false)}
+        onDrop={handleDrop}
+        onClick={() => fileInputRef.current?.click()}
+        role="button"
+        tabIndex={0}
+        aria-label={labels.uploadMainTitle}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            fileInputRef.current?.click();
+          }
+        }}
+        className="cursor-pointer rounded-2xl border-2 border-dashed p-6 sm:p-8 text-center transition-all duration-150"
+        style={{
+          borderColor: isDragOver ? 'var(--brand-primary)' : 'var(--border-strong)',
+          backgroundColor: isDragOver ? 'var(--brand-soft)' : 'var(--bg-subtle)',
+        }}
+      >
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".pdf,.png,.jpg,.jpeg,.webp,.txt"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) onFileUpload(file);
+            e.target.value = '';
+          }}
+        />
+        <div
+          className="w-12 h-12 rounded-2xl mx-auto mb-3 flex items-center justify-center"
+          style={{
+            backgroundColor: 'var(--bg-surface)',
+            color: 'var(--brand-text)',
+            boxShadow: 'var(--shadow-card)',
+          }}
+        >
+          <UploadCloud className="w-6 h-6" aria-hidden="true" />
+        </div>
+        <h2
+          className="text-[20px] font-bold"
+          style={{ color: 'var(--text-primary)' }}
+        >
+          {isUploading ? 'Decoding notice locally…' : labels.uploadMainTitle}
+        </h2>
+        <p
+          className="text-[14px] mt-1 max-w-lg mx-auto"
+          style={{ color: 'var(--text-secondary)' }}
+        >
+          {labels.uploadSubtitle}
+        </p>
+      </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {samples.map((doc) => {
-                const isActive = doc.id === activeDocId;
-                return (
-                  <button
-                    key={doc.id}
-                    type="button"
-                    onClick={() => onSelectSample(doc)}
-                    className={`text-left p-3 rounded-xl border-2 transition-all flex flex-col justify-between ${
-                      isActive
-                        ? 'border-[#0F172A] bg-slate-900 text-white shadow-md'
-                        : 'border-slate-200 bg-slate-50/70 hover:border-slate-400 hover:bg-white text-slate-900'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 mb-1">
-                      <span
-                        className={`inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-md ${
-                          isActive
-                            ? 'bg-white/15 text-emerald-300'
-                            : doc.kind === 'kyc_scam'
-                              ? 'bg-red-50 text-red-700 border border-red-200'
-                              : doc.kind === 'electricity_bill'
-                                ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                                : 'bg-sky-50 text-sky-800 border border-sky-200'
-                        }`}
-                      >
-                        {getSampleIcon(doc.kind)}
-                        {doc.categoryBadge[language]}
-                      </span>
-                    </div>
-                    <div className="font-bold text-sm leading-snug">
-                      {doc.shortTitle[language]}
-                    </div>
-                    <div
-                      className={`text-xs mt-1 truncate ${
-                        isActive ? 'text-slate-300' : 'text-slate-500'
-                      }`}
-                    >
-                      {doc.subtitle[language]}
-                    </div>
-                  </button>
-                );
-              })}
+      {/* Upload Error State */}
+      {uploadError && (
+        <div
+          role="alert"
+          className="rounded-xl border px-4 py-3 flex items-center gap-2.5 text-[14px]"
+          style={{
+            backgroundColor: 'var(--danger-soft)',
+            borderColor: 'var(--danger-border)',
+            color: 'var(--danger-text)',
+          }}
+        >
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{uploadError}</span>
+        </div>
+      )}
 
-              {/* Drag-and-drop Upload Custom Notice Zone */}
-              <div
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setIsDragOver(true);
+      {/* Or try a sample (3 clean selectable chips/cards) */}
+      <div className="space-y-2.5">
+        <div
+          className="text-[13px] font-semibold"
+          style={{ color: 'var(--text-muted)' }}
+        >
+          {labels.orTrySample}
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {samples.map((doc) => {
+            const isSelected = activeDoc?.id === doc.id;
+            return (
+              <button
+                key={doc.id}
+                type="button"
+                onClick={() => onSelectSample(doc)}
+                className="text-left p-3.5 rounded-xl border transition-all duration-150 flex items-start gap-3"
+                style={{
+                  backgroundColor: isSelected
+                    ? 'var(--brand-soft)'
+                    : 'var(--bg-app)',
+                  borderColor: isSelected
+                    ? 'var(--brand-primary)'
+                    : 'var(--border-subtle)',
                 }}
-                onDragLeave={() => setIsDragOver(false)}
-                onDrop={handleDrop}
-                onClick={() => fileInputRef.current?.click()}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    fileInputRef.current?.click();
-                  }
-                }}
-                className={`cursor-pointer p-3 rounded-xl border-2 border-dashed transition-all flex flex-col justify-center ${
-                  isDragOver
-                    ? 'border-emerald-600 bg-emerald-50/90 scale-[1.01]'
-                    : 'border-slate-300 bg-slate-50 hover:border-[#0F172A] hover:bg-white'
-                }`}
               >
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".pdf,.png,.jpg,.jpeg,.webp,.txt"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) onFileUpload(file);
-                    e.target.value = '';
-                  }}
-                />
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-lg bg-slate-200/80 flex items-center justify-center shrink-0">
-                    <UploadCloud className="w-5 h-5 text-[#0F172A]" />
+                <div
+                  className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
+                  style={{ backgroundColor: 'var(--bg-surface)' }}
+                >
+                  {getSampleIcon(doc.kind)}
+                </div>
+                <div className="min-w-0">
+                  <div
+                    className="text-[15px] font-semibold leading-snug"
+                    style={{ color: 'var(--text-primary)' }}
+                  >
+                    {doc.shortTitle[language]}
                   </div>
-                  <div className="min-w-0">
-                    <div className="font-bold text-sm text-slate-900 truncate">
-                      {isUploading ? 'Running Local OCR...' : labels.uploadTitle}
-                    </div>
-                    <div className="text-xs text-slate-500 truncate">
-                      {labels.uploadSubtitle}
-                    </div>
+                  <div
+                    className="text-[13px] mt-0.5 truncate"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    {doc.subtitle[language]}
                   </div>
                 </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Right: Desktop Language Selector */}
-          <div className="hidden xl:flex flex-col items-end shrink-0">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2 flex items-center gap-1.5">
-              <Globe className="w-3.5 h-3.5 text-[#0F172A]" />
-              Language / भाषा / ભાષા
-            </span>
-            <div className="inline-flex items-center gap-1 bg-slate-100 p-1.5 rounded-xl border border-slate-200">
-              {LANGUAGES.map((lang) => {
-                const selected = language === lang.code;
-                return (
-                  <button
-                    key={lang.code}
-                    type="button"
-                    onClick={() => onLanguageChange(lang.code)}
-                    className={`px-3 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                      selected
-                        ? 'bg-[#0F172A] text-white shadow-sm'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-white'
-                    }`}
-                  >
-                    <span className="opacity-75">{lang.shortLabel}</span>
-                    <span>{lang.nativeName}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+              </button>
+            );
+          })}
         </div>
       </div>
     </section>

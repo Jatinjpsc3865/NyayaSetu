@@ -5,6 +5,39 @@ export function formatINR(amount: number): string {
 }
 
 /**
+ * Extracts a formatted due date and remaining days count for deadline countdowns.
+ */
+export function computeDeadlineCountdown(dueDateStr: string): {
+  shortDate: string;
+  daysLeft: number | null;
+} {
+  const match = dueDateStr.match(/(\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})/);
+  if (!match) {
+    return { shortDate: dueDateStr, daysLeft: null };
+  }
+  const shortDate = match[1];
+  const parsed = new Date(shortDate);
+  if (Number.isNaN(parsed.getTime())) {
+    return { shortDate, daysLeft: null };
+  }
+  const now = new Date();
+  const todayMidnight = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate()
+  );
+  const dueMidnight = new Date(
+    parsed.getFullYear(),
+    parsed.getMonth(),
+    parsed.getDate()
+  );
+  const diffDays = Math.round(
+    (dueMidnight.getTime() - todayMidnight.getTime()) / (1000 * 60 * 60 * 24)
+  );
+  return { shortDate, daysLeft: Math.max(0, diffDays) };
+}
+
+/**
  * Deterministic math and Indian regulatory "trap" audit engine.
  * Evaluates numerical consistency, statutory grace rules, and scam indicators
  * with zero stochastic hallucination.

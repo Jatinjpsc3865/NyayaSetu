@@ -21,7 +21,6 @@ export const DisputeLetterModal: React.FC<DisputeLetterModalProps> = ({
   const [letterLang, setLetterLang] = useState<'en' | 'regional'>('en');
   const [copied, setCopied] = useState(false);
 
-  // Default to regional letter tab when user is currently viewing in Gujarati/Hindi
   useEffect(() => {
     if (isOpen) {
       setLetterLang(
@@ -31,6 +30,15 @@ export const DisputeLetterModal: React.FC<DisputeLetterModalProps> = ({
     }
   }, [isOpen, language, doc.letterTemplates.regional.languageCode]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', handleEsc);
+    return () => document.removeEventListener('keydown', handleEsc);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const activeTemplate =
@@ -38,7 +46,6 @@ export const DisputeLetterModal: React.FC<DisputeLetterModalProps> = ({
       ? doc.letterTemplates.en
       : doc.letterTemplates.regional.template;
 
-  // Locally re-hydrate masked PII tokens back into real citizen details
   const replacements: Record<string, string | undefined> = {
     CONSUMER_NAME: doc.entities.consumerName,
     CONSUMER_1: doc.entities.consumerId ?? 'N/A',
@@ -60,7 +67,6 @@ export const DisputeLetterModal: React.FC<DisputeLetterModalProps> = ({
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Fallback copy via textarea if clipboard permission is restricted
       const ta = document.createElement('textarea');
       ta.value = fullLetterText;
       document.body.appendChild(ta);
@@ -74,57 +80,100 @@ export const DisputeLetterModal: React.FC<DisputeLetterModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6"
+      className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-label={labels.modalTitle}
     >
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden">
+      <div
+        className="rounded-2xl border w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden animate-tab-enter"
+        style={{
+          backgroundColor: 'var(--bg-surface)',
+          borderColor: 'var(--border-subtle)',
+          boxShadow: 'var(--shadow-elevated)',
+        }}
+      >
         {/* Modal Header */}
-        <div className="bg-[#0F172A] text-white px-5 py-4 flex items-center justify-between gap-3">
+        <div
+          className="px-5 py-4 border-b flex items-center justify-between gap-3"
+          style={{
+            backgroundColor: 'var(--bg-surface)',
+            borderColor: 'var(--border-subtle)',
+          }}
+        >
           <div>
-            <h3 className="text-base sm:text-lg font-extrabold">
+            <h2
+              className="text-[20px] font-bold"
+              style={{ color: 'var(--text-primary)' }}
+            >
               {labels.modalTitle}
-            </h3>
-            <p className="text-xs text-slate-300 mt-0.5">{labels.modalSubtitle}</p>
+            </h2>
+            <p
+              className="text-[13px] mt-0.5"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              {labels.modalSubtitle}
+            </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label={labels.closeBtn}
-            className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors"
+            className="p-2 rounded-xl border transition-colors"
+            style={{
+              backgroundColor: 'var(--bg-subtle)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-secondary)',
+            }}
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Local Re-hydration Notice & Language Toggle */}
-        <div className="px-5 py-3 bg-emerald-50 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex items-center gap-2 text-xs font-bold text-emerald-800">
-            <Lock className="w-3.5 h-3.5 text-[#059669]" />
+        <div
+          className="px-5 py-3 border-b flex flex-wrap items-center justify-between gap-3"
+          style={{
+            backgroundColor: 'var(--success-soft)',
+            borderColor: 'var(--success-border)',
+          }}
+        >
+          <div
+            className="inline-flex items-center gap-2 text-[13px] font-semibold"
+            style={{ color: 'var(--success-text)' }}
+          >
+            <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>{labels.rehydratedBanner}</span>
           </div>
 
-          <div className="inline-flex items-center bg-white rounded-lg p-1 border border-emerald-200">
+          <div
+            className="inline-flex items-center rounded-xl p-1 border"
+            style={{
+              backgroundColor: 'var(--bg-surface)',
+              borderColor: 'var(--border-subtle)',
+            }}
+          >
             <button
               type="button"
               onClick={() => setLetterLang('en')}
-              className={`px-3 py-1 rounded-md text-xs font-bold transition-all ${
+              className="px-3 py-1 rounded-lg text-[13px] font-semibold transition-colors"
+              style={
                 letterLang === 'en'
-                  ? 'bg-[#0F172A] text-white'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+                  ? { backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }
+                  : { color: 'var(--text-secondary)' }
+              }
             >
               English
             </button>
             <button
               type="button"
               onClick={() => setLetterLang('regional')}
-              className={`px-3 py-1 rounded-md text-xs font-bold transition-all ${
+              className="px-3 py-1 rounded-lg text-[13px] font-semibold transition-colors"
+              style={
                 letterLang === 'regional'
-                  ? 'bg-[#0F172A] text-white'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+                  ? { backgroundColor: 'var(--brand-primary)', color: '#FFFFFF' }
+                  : { color: 'var(--text-secondary)' }
+              }
             >
               {doc.letterTemplates.regional.languageName}
             </button>
@@ -132,46 +181,60 @@ export const DisputeLetterModal: React.FC<DisputeLetterModalProps> = ({
         </div>
 
         {/* Printable Formal Letter Document */}
-        <div className="p-5 overflow-y-auto bg-slate-100 flex-1">
+        <div
+          className="p-5 overflow-y-auto flex-1"
+          style={{ backgroundColor: 'var(--bg-app)' }}
+        >
           <div
             id="printable-dispute-letter"
-            className="bg-white rounded-xl border border-slate-300 p-6 sm:p-8 shadow-sm text-slate-900 space-y-4 font-sans"
+            className="bg-white rounded-xl border border-slate-200 p-6 sm:p-8 shadow-sm text-slate-900 space-y-4"
           >
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <div className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-[#059669]" />
+              <div className="text-[13px] font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-[#059669]" aria-hidden="true" />
                 NyayaSetu Citizen Grievance Draft
               </div>
-              <div className="text-xs font-mono text-slate-600">
+              <div className="text-[13px] font-mono text-slate-600">
                 Date: 05 Dec 2026
               </div>
             </div>
 
-            <div className="text-sm leading-relaxed whitespace-pre-line font-semibold text-slate-800">
+            <div className="text-[15px] leading-relaxed whitespace-pre-line font-semibold text-slate-800">
               To,{'\n'}
               {recipient}
             </div>
 
-            <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-sm font-bold text-[#0F172A]">
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-[15px] font-bold text-slate-900">
               Subject: {subject}
             </div>
 
-            <div className="text-sm leading-relaxed whitespace-pre-line text-slate-800">
+            <div className="text-[15px] leading-relaxed whitespace-pre-line text-slate-800">
               {body}
             </div>
           </div>
         </div>
 
         {/* Footer Actions */}
-        <div className="px-5 py-3.5 bg-white border-t border-slate-200 flex flex-wrap items-center justify-end gap-2.5">
+        <div
+          className="px-5 py-3.5 border-t flex flex-wrap items-center justify-end gap-2.5"
+          style={{
+            backgroundColor: 'var(--bg-surface)',
+            borderColor: 'var(--border-subtle)',
+          }}
+        >
           <button
             type="button"
             onClick={handleCopy}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 font-bold text-xs sm:text-sm transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-[14px] font-semibold border transition-colors"
+            style={{
+              backgroundColor: 'var(--bg-subtle)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-primary)',
+            }}
           >
             {copied ? (
               <>
-                <Check className="w-4 h-4 text-[#059669]" />
+                <Check className="w-4 h-4" style={{ color: 'var(--success)' }} />
                 {labels.copiedLabel}
               </>
             ) : (
@@ -185,7 +248,8 @@ export const DisputeLetterModal: React.FC<DisputeLetterModalProps> = ({
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white font-bold text-xs sm:text-sm shadow-sm transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-[14px] font-semibold text-white shadow-sm transition-colors"
+            style={{ backgroundColor: 'var(--brand-primary)' }}
           >
             <Printer className="w-4 h-4" />
             {labels.printLetterBtn}

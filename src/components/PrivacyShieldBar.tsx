@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Eye, EyeOff, Lock, ShieldCheck, ArrowRight } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ArrowRight, Lock, ShieldCheck, X } from 'lucide-react';
 import { LanguageCode, PiiScrubResult } from '../types';
 import { UI_LABELS } from '../utils/i18n';
 
@@ -12,97 +12,207 @@ export const PrivacyShieldBar: React.FC<PrivacyShieldBarProps> = ({
   scrubResult,
   language,
 }) => {
-  const [showInspector, setShowInspector] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const labels = UI_LABELS[language];
 
-  // Deduplicate redaction pills by token
   const uniqueRedactions = Array.from(
     new Map(scrubResult.redactions.map((r) => [r.token, r])).values()
   );
 
-  return (
-    <div className="bg-emerald-50/90 border border-emerald-200 rounded-2xl shadow-sm overflow-hidden">
-      <div className="px-4 py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-        {/* Privacy Shield Badge + Exact Redaction Pills */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#059669] text-white font-bold text-xs sm:text-sm shadow-sm">
-            <ShieldCheck className="w-4 h-4 shrink-0" />
-            <span>{labels.privacyShieldActive}</span>
-            <span className="bg-white/20 px-2 py-0.5 rounded-full text-xs">
-              {uniqueRedactions.length} {labels.redactionsCount}
-            </span>
-          </div>
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDrawerOpen(false);
+    };
+    document.addEventListener('keydown', handleEsc);
+    return () => document.removeEventListener('keydown', handleEsc);
+  }, [drawerOpen]);
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            {uniqueRedactions.map((item) => (
-              <span
-                key={item.token}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-xs font-mono text-slate-800 shadow-xs"
-              >
-                <span className="line-through text-slate-400">
-                  {item.originalValue}
-                </span>
-                <ArrowRight className="w-3 h-3 text-emerald-600" />
-                <span className="font-bold text-emerald-700">{item.token}</span>
-              </span>
-            ))}
-          </div>
+  return (
+    <>
+      {/* Thin Privacy Status Line */}
+      <div
+        className="px-4 py-2 rounded-xl border flex items-center justify-between gap-3 text-[13px]"
+        style={{
+          backgroundColor: 'var(--bg-surface)',
+          borderColor: 'var(--border-subtle)',
+        }}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span
+            className="w-2 h-2 rounded-full shrink-0"
+            style={{ backgroundColor: 'var(--success)' }}
+            aria-hidden="true"
+          />
+          <span
+            className="font-medium truncate"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            <strong style={{ color: 'var(--text-primary)' }}>
+              {uniqueRedactions.length}
+            </strong>{' '}
+            {labels.redactionsCount}
+          </span>
         </div>
 
-        {/* Toggle Inspector Button */}
         <button
           type="button"
-          onClick={() => setShowInspector((prev) => !prev)}
-          className="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-900 hover:text-white text-[#0F172A] border border-emerald-300 font-bold text-xs sm:text-sm transition-colors shrink-0 shadow-sm"
+          onClick={() => setDrawerOpen(true)}
+          className="text-[13px] font-semibold underline underline-offset-4 shrink-0 transition-opacity hover:opacity-80"
+          style={{ color: 'var(--brand-text)' }}
         >
-          {showInspector ? (
-            <>
-              <EyeOff className="w-4 h-4" />
-              {labels.hidePayloadBtn}
-            </>
-          ) : (
-            <>
-              <Eye className="w-4 h-4" />
-              {labels.inspectPayloadBtn}
-            </>
-          )}
+          {labels.inspectLink}
         </button>
       </div>
 
-      {/* Expandable Diff View: Local Original vs. Scrubbed Cloud Payload */}
-      {showInspector && (
-        <div className="border-t border-emerald-200 bg-white p-4 grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-3.5">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-amber-900 flex items-center gap-1.5">
-                <Lock className="w-3.5 h-3.5 text-amber-600" />
-                {labels.localOriginalTitle}
-              </span>
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-100 text-amber-800">
-                Browser Memory Only
-              </span>
-            </div>
-            <pre className="text-xs font-mono text-slate-800 whitespace-pre-wrap leading-relaxed bg-white p-3 rounded-lg border border-amber-100 max-h-60 overflow-y-auto">
-              {scrubResult.originalText}
-            </pre>
-          </div>
+      {/* Side Drawer: PII Masking & Payload Diff Inspector */}
+      {drawerOpen && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label={labels.privacyShieldActive}
+        >
+          <div
+            className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs"
+            onClick={() => setDrawerOpen(false)}
+          />
 
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-emerald-900 flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                {labels.scrubbedCloudTitle}
-              </span>
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
-                PII-Free Sanitized Payload
-              </span>
+          <aside
+            className="relative z-10 w-full max-w-2xl h-full overflow-y-auto border-l p-5 sm:p-6 space-y-5 animate-tab-enter"
+            style={{
+              backgroundColor: 'var(--bg-surface)',
+              borderColor: 'var(--border-subtle)',
+              boxShadow: 'var(--shadow-elevated)',
+            }}
+          >
+            <div
+              className="flex items-center justify-between pb-4 border-b"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              <div className="flex items-center gap-2.5">
+                <ShieldCheck
+                  className="w-5 h-5"
+                  style={{ color: 'var(--success)' }}
+                  aria-hidden="true"
+                />
+                <h2
+                  className="text-[20px] font-bold"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  {labels.privacyShieldActive}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(false)}
+                aria-label={labels.closeBtn}
+                className="p-2 rounded-xl border transition-colors"
+                style={{
+                  backgroundColor: 'var(--bg-subtle)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-            <pre className="text-xs font-mono text-slate-800 whitespace-pre-wrap leading-relaxed bg-white p-3 rounded-lg border border-emerald-100 max-h-60 overflow-y-auto">
-              {scrubResult.scrubbedText}
-            </pre>
-          </div>
+
+            {/* Masked Token List */}
+            <div className="space-y-2">
+              <div
+                className="text-[13px] font-semibold uppercase tracking-wider"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                {uniqueRedactions.length} {labels.redactionsCount}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {uniqueRedactions.map((item) => (
+                  <span
+                    key={item.token}
+                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-[13px] font-mono"
+                    style={{
+                      backgroundColor: 'var(--bg-subtle)',
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    <span className="line-through opacity-60">
+                      {item.originalValue}
+                    </span>
+                    <ArrowRight
+                      className="w-3.5 h-3.5"
+                      style={{ color: 'var(--success)' }}
+                      aria-hidden="true"
+                    />
+                    <span
+                      className="font-bold"
+                      style={{ color: 'var(--success-text)' }}
+                    >
+                      {item.token}
+                    </span>
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {/* Side-by-Side Original vs Scrubbed Payload */}
+            <div className="grid grid-cols-1 gap-4">
+              <div
+                className="rounded-xl border p-4 space-y-2"
+                style={{
+                  backgroundColor: 'var(--warning-soft)',
+                  borderColor: 'var(--warning-border)',
+                }}
+              >
+                <div
+                  className="text-[13px] font-semibold flex items-center gap-1.5"
+                  style={{ color: 'var(--warning-text)' }}
+                >
+                  <Lock className="w-4 h-4" aria-hidden="true" />
+                  <span>{labels.localOriginalTitle}</span>
+                </div>
+                <pre
+                  className="text-[13px] font-mono whitespace-pre-wrap leading-relaxed p-3 rounded-lg border max-h-60 overflow-y-auto"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  {scrubResult.originalText}
+                </pre>
+              </div>
+
+              <div
+                className="rounded-xl border p-4 space-y-2"
+                style={{
+                  backgroundColor: 'var(--success-soft)',
+                  borderColor: 'var(--success-border)',
+                }}
+              >
+                <div
+                  className="text-[13px] font-semibold flex items-center gap-1.5"
+                  style={{ color: 'var(--success-text)' }}
+                >
+                  <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                  <span>{labels.scrubbedCloudTitle}</span>
+                </div>
+                <pre
+                  className="text-[13px] font-mono whitespace-pre-wrap leading-relaxed p-3 rounded-lg border max-h-60 overflow-y-auto"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  {scrubResult.scrubbedText}
+                </pre>
+              </div>
+            </div>
+          </aside>
         </div>
       )}
-    </div>
+    </>
   );
 };

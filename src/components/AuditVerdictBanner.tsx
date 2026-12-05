@@ -2,9 +2,12 @@ import React from 'react';
 import {
   AlertOctagon,
   AlertTriangle,
-  BookOpen,
-  CheckCircle2,
+  FileCheck2,
+  Pause,
+  Play,
   ShieldAlert,
+  Square,
+  Volume2,
 } from 'lucide-react';
 import { AuditResult, LanguageCode } from '../types';
 import { formatINR } from '../utils/auditEngine';
@@ -13,154 +16,239 @@ import { UI_LABELS } from '../utils/i18n';
 interface AuditVerdictBannerProps {
   audit: AuditResult;
   language: LanguageCode;
-  onHighlightBbox: (bboxIds: string[]) => void;
+  speechState: 'idle' | 'playing' | 'paused';
+  speechSupported: boolean;
+  onToggleSpeech: () => void;
+  onStopSpeech: () => void;
+  onOpenDisputeLetter: () => void;
 }
 
 export const AuditVerdictBanner: React.FC<AuditVerdictBannerProps> = ({
   audit,
   language,
-  onHighlightBbox,
+  speechState,
+  speechSupported,
+  onToggleSpeech,
+  onStopSpeech,
+  onOpenDisputeLetter,
 }) => {
   const labels = UI_LABELS[language];
-
   const isScam = audit.verdict === 'HIGH_RISK_SCAM';
   const isOvercharge = audit.verdict === 'OVERCHARGE_DETECTED';
 
-  const bannerTheme = isScam
+  // Fixed semantic status token mapping:
+  // Red = violations / scam; Amber = deadlines / action required
+  const statusStyles = isScam
     ? {
-        wrapper: 'bg-red-50 border-red-300',
-        headerBg: 'bg-[#DC2626] text-white',
-        icon: <ShieldAlert className="w-6 h-6 text-white shrink-0" />,
-        textAccent: 'text-red-900',
-        subAccent: 'text-red-800',
+        bg: 'var(--danger-soft)',
+        border: 'var(--danger-border)',
+        text: 'var(--danger-text)',
+        icon: <ShieldAlert className="w-4 h-4 shrink-0" aria-hidden="true" />,
       }
     : isOvercharge
       ? {
-          wrapper: 'bg-red-50/80 border-red-300',
-          headerBg: 'bg-[#DC2626] text-white',
-          icon: <AlertOctagon className="w-6 h-6 text-white shrink-0" />,
-          textAccent: 'text-red-950',
-          subAccent: 'text-red-800',
+          bg: 'var(--danger-soft)',
+          border: 'var(--danger-border)',
+          text: 'var(--danger-text)',
+          icon: <AlertOctagon className="w-4 h-4 shrink-0" aria-hidden="true" />,
         }
       : {
-          wrapper: 'bg-amber-50/80 border-amber-300',
-          headerBg: 'bg-gradient-to-r from-[#059669] to-[#D97706] text-white',
-          icon: <AlertTriangle className="w-6 h-6 text-white shrink-0" />,
-          textAccent: 'text-slate-900',
-          subAccent: 'text-amber-900',
+          bg: 'var(--warning-soft)',
+          border: 'var(--warning-border)',
+          text: 'var(--warning-text)',
+          icon: <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />,
         };
 
   return (
-    <div
-      className={`rounded-2xl border-2 shadow-sm overflow-hidden ${bannerTheme.wrapper}`}
+    <section
+      aria-label={audit.badgeText[language]}
+      className="rounded-2xl border p-5 sm:p-7 transition-colors duration-150"
+      style={{
+        backgroundColor: 'var(--bg-surface)',
+        borderColor: 'var(--border-subtle)',
+        boxShadow: 'var(--shadow-elevated)',
+      }}
     >
-      {/* Top Verdict Strip */}
-      <div
-        className={`px-4 py-3 flex flex-wrap items-center justify-between gap-2 ${bannerTheme.headerBg}`}
-      >
-        <div className="flex items-center gap-2.5">
-          {bannerTheme.icon}
-          <span className="text-sm sm:text-base font-extrabold tracking-wide uppercase">
-            {audit.badgeText[language]}
-          </span>
-        </div>
-        {audit.spikeMultiplier && (
-          <span className="px-2.5 py-1 rounded-full bg-white/20 text-white text-xs font-extrabold">
-            {audit.spikeMultiplier}x Consumption Spike
-          </span>
-        )}
-      </div>
-
-      {/* Headline & Exact Rupee Discrepancy Breakdown */}
-      <div className="p-4 space-y-3.5">
-        <div>
-          <h3 className={`text-base sm:text-lg font-extrabold ${bannerTheme.textAccent}`}>
-            {audit.headline[language]}
-          </h3>
-          <p className={`text-xs sm:text-sm font-semibold mt-0.5 ${bannerTheme.subAccent}`}>
-            {audit.subheadline[language]}
-          </p>
-        </div>
-
-        {/* 3-Metric Rupee Comparison Strip */}
-        <div className="grid grid-cols-3 gap-2.5">
-          <div className="bg-white rounded-xl p-2.5 border border-slate-200">
-            <div className="text-[11px] font-bold uppercase text-slate-500">
-              {labels.billedLabel}
-            </div>
-            <div className="text-base sm:text-xl font-extrabold text-slate-900 font-mono mt-0.5">
-              {formatINR(audit.billedAmount)}
-            </div>
-          </div>
-
-          <div className="bg-white rounded-xl p-2.5 border border-emerald-200">
-            <div className="text-[11px] font-bold uppercase text-emerald-700">
-              {labels.expectedLabel}
-            </div>
-            <div className="text-base sm:text-xl font-extrabold text-[#059669] font-mono mt-0.5">
-              {formatINR(audit.expectedAmount)}
-            </div>
-          </div>
-
-          <div className="bg-white rounded-xl p-2.5 border border-red-200">
-            <div className="text-[11px] font-bold uppercase text-red-700">
-              {labels.discrepancyLabel}
-            </div>
-            <div className="text-base sm:text-xl font-extrabold text-[#DC2626] font-mono mt-0.5">
-              {formatINR(audit.overchargeAmount)}
-            </div>
-          </div>
-        </div>
-
-        {/* Red-Flag Checklist (Interactive Grounding Sync) */}
-        <div className="space-y-2">
-          <div className="text-xs font-bold uppercase tracking-wider text-slate-600">
-            {labels.redFlagsHeading}
-          </div>
-          {audit.redFlags.map((flag) => (
-            <button
-              key={flag.id}
-              type="button"
-              onClick={() =>
-                flag.bboxId ? onHighlightBbox([flag.bboxId]) : undefined
-              }
-              className="w-full text-left bg-white hover:bg-slate-50 rounded-xl p-3 border border-slate-200 hover:border-slate-400 transition-colors flex items-start gap-2.5 shadow-xs"
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
+        {/* Left: Single Status Badge + H1 Verdict + One-line Summary + 3 Big Numbers */}
+        <div className="space-y-5 flex-1 min-w-0">
+          <div className="space-y-2.5">
+            <span
+              className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-[13px] font-semibold border"
+              style={{
+                backgroundColor: statusStyles.bg,
+                borderColor: statusStyles.border,
+                color: statusStyles.text,
+              }}
             >
-              {flag.severity === 'critical' ? (
-                <AlertOctagon className="w-4 h-4 text-[#DC2626] shrink-0 mt-0.5" />
-              ) : flag.severity === 'warning' ? (
-                <AlertTriangle className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5" />
-              ) : (
-                <CheckCircle2 className="w-4 h-4 text-[#059669] shrink-0 mt-0.5" />
-              )}
-              <div className="min-w-0">
-                <div className="text-xs sm:text-sm font-bold text-slate-900">
-                  {flag.title[language]}
-                </div>
-                <div className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                  {flag.detail[language]}
-                </div>
+              {statusStyles.icon}
+              <span>{audit.badgeText[language]}</span>
+            </span>
+
+            <h1
+              className="text-[24px] sm:text-[28px] font-bold leading-tight tracking-tight"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              {audit.headline[language]}
+            </h1>
+
+            <p
+              className="text-[15px] sm:text-[16px] leading-relaxed"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              {audit.subheadline[language]}
+            </p>
+          </div>
+
+          {/* 3 Big Numbers in a Row */}
+          <div
+            className="grid grid-cols-3 gap-4 sm:gap-8 pt-2 border-t"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            <div>
+              <div
+                className="text-[13px] font-medium"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                {labels.billedLabel}
               </div>
-            </button>
-          ))}
+              <div
+                className="text-[22px] sm:text-[28px] font-bold font-mono tracking-tight mt-0.5"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                {formatINR(audit.billedAmount)}
+              </div>
+            </div>
+
+            <div>
+              <div
+                className="text-[13px] font-medium"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                {labels.expectedLabel}
+              </div>
+              <div
+                className="text-[22px] sm:text-[28px] font-bold font-mono tracking-tight mt-0.5"
+                style={{ color: 'var(--success)' }}
+              >
+                {formatINR(audit.expectedAmount)}
+              </div>
+            </div>
+
+            <div>
+              <div
+                className="text-[13px] font-medium"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                {labels.discrepancyLabel}
+              </div>
+              <div
+                className="text-[22px] sm:text-[28px] font-bold font-mono tracking-tight mt-0.5"
+                style={{ color: 'var(--danger)' }}
+              >
+                {formatINR(audit.overchargeAmount)}
+              </div>
+            </div>
+          </div>
         </div>
 
-        {/* Statutory Citations */}
-        <div className="bg-white/80 rounded-xl p-3 border border-slate-200">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5 mb-1.5">
-            <BookOpen className="w-3.5 h-3.5 text-[#0F172A]" />
-            {labels.citationsHeading}
+        {/* Right: Two Primary Action Buttons */}
+        <div className="flex flex-col sm:flex-row lg:flex-col gap-3 lg:w-64 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenDisputeLetter}
+            className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl text-[15px] font-semibold text-white transition-colors duration-150 shadow-sm"
+            style={{ backgroundColor: 'var(--brand-primary)' }}
+          >
+            <FileCheck2 className="w-5 h-5 shrink-0" aria-hidden="true" />
+            <span>{labels.generateLetterBtn}</span>
+          </button>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={!speechSupported}
+              onClick={onToggleSpeech}
+              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-[15px] font-semibold border transition-colors duration-150 disabled:opacity-50"
+              style={{
+                backgroundColor:
+                  speechState === 'playing'
+                    ? 'var(--brand-soft)'
+                    : 'var(--bg-surface)',
+                borderColor:
+                  speechState === 'playing'
+                    ? 'var(--brand-primary)'
+                    : 'var(--border-strong)',
+                color:
+                  speechState === 'playing'
+                    ? 'var(--brand-text)'
+                    : 'var(--text-primary)',
+              }}
+            >
+              {speechState === 'playing' ? (
+                <>
+                  <Pause className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>{labels.pauseBtn}</span>
+                </>
+              ) : speechState === 'paused' ? (
+                <>
+                  <Play className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>{labels.listenBtn}</span>
+                </>
+              ) : (
+                <>
+                  <Volume2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>{labels.listenBtn}</span>
+                </>
+              )}
+            </button>
+
+            {speechState !== 'idle' && (
+              <button
+                type="button"
+                onClick={onStopSpeech}
+                aria-label={labels.stopBtn}
+                title={labels.stopBtn}
+                className="inline-flex items-center justify-center w-11 h-11 rounded-xl border transition-colors duration-150"
+                style={{
+                  backgroundColor: 'var(--bg-subtle)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <Square className="w-4 h-4 fill-current" aria-hidden="true" />
+              </button>
+            )}
           </div>
-          <ul className="space-y-1">
-            {audit.statutoryCitations.map((citation, idx) => (
-              <li key={idx} className="text-xs text-slate-700 leading-snug flex gap-1.5">
-                <span className="font-bold text-emerald-700">•</span>
-                <span>{citation[language]}</span>
-              </li>
-            ))}
-          </ul>
+
+          {speechState !== 'idle' && (
+            <div
+              className="flex items-center gap-2 px-3 py-2 rounded-xl border text-[13px] font-medium"
+              style={{
+                backgroundColor: 'var(--success-soft)',
+                borderColor: 'var(--success-border)',
+                color: 'var(--success-text)',
+              }}
+            >
+              <div className="flex items-end gap-0.5 h-3.5" aria-hidden="true">
+                {[0, 1, 2, 3].map((bar) => (
+                  <span
+                    key={bar}
+                    style={{
+                      animationDelay: `${bar * 120}ms`,
+                      animationPlayState:
+                        speechState === 'playing' ? 'running' : 'paused',
+                      backgroundColor: 'var(--success)',
+                    }}
+                    className="w-1 h-3.5 rounded-full voice-bar"
+                  />
+                ))}
+              </div>
+              <span className="truncate">{labels.speakingStatus}</span>
+            </div>
+          )}
         </div>
       </div>
-    </div>
+    </section>
   );
 };
