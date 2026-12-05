@@ -1,0 +1,59 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+}
+
+@keyframes pulseRing {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(220, 38, 38, 0);
+  }
+}
+
+@keyframes waveBar {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.bbox-active-pulse {
+  animation: pulseRing 1.4s ease-in-out infinite;
+}
+
+.voice-bar {
+  animation: waveBar 0.85s ease-in-out infinite;
+  transform-origin: center bottom;
+}
+
+/* Print stylesheet for Module E: Formal Dispute Letter */
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+  #printable-dispute-letter,
+  #printable-dispute-letter * {
+    visibility: visible !important;
+  }
+  #printable-dispute-letter {
+    position: fixed !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 24px !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+}
