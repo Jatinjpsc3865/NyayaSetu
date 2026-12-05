@@ -28,6 +28,16 @@ export interface BoundingBox {
 
 export type LocalizedText = Record<LanguageCode, string>;
 
+export interface PdfHighlightRect {
+  id: string;
+  label: string;
+  token?: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface DocumentEntity {
   consumerName: string;
   consumerId?: string;
@@ -35,6 +45,7 @@ export interface DocumentEntity {
   panNumber?: string;
   phoneNumber?: string;
   referenceNumber: string;
+  billNumber?: string;
   issuerName: string;
   billingCycle?: string;
   issueDate: string;
@@ -49,6 +60,8 @@ export interface DocumentEntity {
   billedUnits?: number;
   historicalAvgUnits?: number;
   historicalAvgAmount?: number;
+  billedEnergyCharge?: number;
+  telescopicExpectedEnergy?: number;
   unauthorizedSurcharge?: number;
   // Optional scam / bank metrics
   suspiciousUpiOrUrl?: string;
@@ -115,6 +128,9 @@ export interface SampleDocument {
   };
   customImageUrl?: string;
   customFileName?: string;
+  pdfPageImageUrl?: string;
+  pdfPageCount?: number;
+  pdfPiiMasks?: PdfHighlightRect[];
 }
 
 export interface PiiRedactionItem {

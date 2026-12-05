@@ -16,7 +16,8 @@ export const FacsimileDocument: React.FC<FacsimileDocumentProps> = ({
   maskPii = false,
   scrubbedText,
 }) => {
-  if (doc.kind === 'custom_upload' && doc.customImageUrl) {
+  if (doc.kind === 'custom_upload' && (doc.pdfPageImageUrl || doc.customImageUrl)) {
+    const imgHref = doc.pdfPageImageUrl ?? doc.customImageUrl ?? '';
     return (
       <svg
         viewBox="0 0 800 1060"
@@ -26,14 +27,37 @@ export const FacsimileDocument: React.FC<FacsimileDocumentProps> = ({
       >
         <rect x="0" y="0" width="800" height="1060" fill="#F8FAFC" />
         <image
-          href={doc.customImageUrl}
+          href={imgHref}
           x="24"
           y="24"
           width="752"
           height="1012"
           preserveAspectRatio="xMidYMid meet"
         />
-        {maskPii && (
+        {maskPii &&
+          doc.pdfPiiMasks?.map((mask) => (
+            <g key={mask.id}>
+              <rect
+                x={mask.x}
+                y={mask.y}
+                width={Math.min(mask.width, 260)}
+                height={Math.max(mask.height, 22)}
+                rx="4"
+                fill="#059669"
+              />
+              <text
+                x={mask.x + 8}
+                y={mask.y + Math.max(mask.height, 22) * 0.72}
+                fill="#FFFFFF"
+                fontSize="12"
+                fontWeight="700"
+                fontFamily="JetBrains Mono, monospace"
+              >
+                {mask.token ?? '[PII_MASKED]'}
+              </text>
+            </g>
+          ))}
+        {maskPii && (!doc.pdfPiiMasks || doc.pdfPiiMasks.length === 0) && (
           <g>
             <rect x="44" y="44" width="230" height="36" rx="8" fill="#059669" />
             <text x="159" y="67" textAnchor="middle" fill="#FFFFFF" fontSize="14" fontWeight="700">

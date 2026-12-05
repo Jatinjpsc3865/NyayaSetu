@@ -21,20 +21,23 @@ const PII_RULES: PatternRule[] = [
     category: 'PHONE',
     label: 'Indian Mobile Number',
     tokenPrefix: 'PHONE',
-    regex: /(?:\+91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}\b/g,
+    // Matches full Indian mobiles (+91 98250 41920) AND partially X-masked (+91 98XXXXXX20)
+    regex: /(?:\+91[\s-]?)?[6-9][0-9Xx]{4}[\s-]?[0-9Xx]{5}\b|\+91[\s-]?[0-9Xx]{2,5}[\s-]?[0-9Xx]{4,8}\b/g,
   },
   {
     category: 'CONSUMER_ID',
     label: 'Utility Consumer ID',
     tokenPrefix: 'CONSUMER',
-    regex: /(?:Consumer\s*(?:No\.?|Number|ID)|Service\s*No\.?)\s*[:#-]?\s*([0-9]{8,14})\b/gi,
+    // Supports numeric (4829104421) and alphanumeric IDs (TEST-482910, GJ-482910)
+    regex: /(?:Consumer\s*(?:No\.?|Number|ID)|Service\s*No\.?|CA\s*No\.?)\s*[:#-]?\s*([A-Z0-9][A-Z0-9-]{4,20})\b/gi,
     captureGroup: 1,
   },
   {
     category: 'BANK_ACCOUNT',
-    label: 'Bank Account Number',
+    label: 'Bank Account / Masked ID Number',
     tokenPrefix: 'ACCT',
-    regex: /(?:Account(?:\s*No\.?|\s*Number)?|A\/c(?:\s*No\.?)?|Acct)\s*[:#-]?\s*([0-9]{9,18})\b/gi,
+    // Matches labeled account numbers OR masked card/Aadhaar/account formats like "XXXX XXXX 1654"
+    regex: /(?:Account(?:\s*No\.?|\s*Number)?|A\/c(?:\s*No\.?)?|Acct)\s*[:#-]?\s*([A-Z0-9X*-]{6,22})\b|\b([X*]{4}[\s-][X*]{4}[\s-][0-9]{4})\b/gi,
     captureGroup: 1,
   },
   {
@@ -46,7 +49,8 @@ const PII_RULES: PatternRule[] = [
 ];
 
 /**
- * Masks Indian PII identifiers (Bank Accounts, PAN, Phone Numbers, Consumer IDs)
+ * Masks Indian PII identifiers (Bank Accounts, PAN, Phone Numbers, Consumer IDs,
+ * masked Aadhaar/Account numbers like XXXX XXXX 1654, and alphanumeric IDs like TEST-482910)
  * 100% locally in the browser before any external or cloud payload is constructed.
  */
 export function scrubPiiLocally(text: string): PiiScrubResult {
@@ -63,12 +67,17 @@ export function scrubPiiLocally(text: string): PiiScrubResult {
     const regex = new RegExp(rule.regex.source, rule.regex.flags);
     let match: RegExpExecArray | null;
     while ((match = regex.exec(text)) !== null) {
-      const groupIndex = rule.captureGroup ?? 0;
-      const value = match[groupIndex];
+      let value =
+        rule.captureGroup !== undefined
+          ? match[rule.captureGroup] ?? match[2] ?? match[0]
+          : match[0];
       if (!value) continue;
 
       const fullMatch = match[0];
-      const offsetInMatch = groupIndex === 0 ? 0 : fullMatch.indexOf(value);
+      const offsetInMatch =
+        rule.captureGroup === undefined ? 0 : fullMatch.indexOf(value);
+      if (offsetInMatch < 0) continue;
+
       const start = match.index + offsetInMatch;
       const end = start + value.length;
 
@@ -89,7 +98,7 @@ export function scrubPiiLocally(text: string): PiiScrubResult {
     }
   }
 
-  // Fallback check for standalone 11-16 digit bank account numbers not already matched
+  // Fallback check for standalone 11-16 digit bank account / Aadhaar numbers not already matched
   const standaloneDigits = /\b([0-9]{11,16})\b/g;
   let digitMatch: RegExpExecArray | null;
   while ((digitMatch = standaloneDigits.exec(text)) !== null) {
@@ -106,6 +115,28 @@ export function scrubPiiLocally(text: string): PiiScrubResult {
         value,
         category: 'BANK_ACCOUNT',
         label: 'Bank Account Number',
+        tokenPrefix: 'ACCT',
+      });
+    }
+  }
+
+  // Fallback check for standalone masked IDs like XXXX XXXX 1654 or XXXX-XXXX-1654
+  const maskedIdRegex = /\b([X*]{4}(?:[\s-][X*]{4}){1,2}[\s-][0-9]{4})\b/g;
+  let maskedMatch: RegExpExecArray | null;
+  while ((maskedMatch = maskedIdRegex.exec(text)) !== null) {
+    const value = maskedMatch[1];
+    const start = maskedMatch.index;
+    const end = start + value.length;
+    const overlaps = candidates.some(
+      (existing) => !(end <= existing.start || start >= existing.end)
+    );
+    if (!overlaps) {
+      candidates.push({
+        start,
+        end,
+        value,
+        category: 'BANK_ACCOUNT',
+        label: 'Masked Account / ID Number',
         tokenPrefix: 'ACCT',
       });
     }
