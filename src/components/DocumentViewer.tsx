@@ -173,25 +173,34 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
   useEffect(() => {
     if (!shouldAutoScroll || activeBboxIds.length === 0) return;
     const primaryId = activeBboxIds[0];
-    const el = boxRefs.current[primaryId];
-    const container = scrollContainerRef.current;
-    if (!el || !container) return;
 
-    const containerRect = container.getBoundingClientRect();
-    const elRect = el.getBoundingClientRect();
-    const isVisible =
-      elRect.top >= containerRect.top + 36 &&
-      elRect.bottom <= containerRect.bottom - 16;
+    const scrollToTarget = () => {
+      const el = boxRefs.current[primaryId];
+      const container = scrollContainerRef.current;
+      if (!el || !container) return;
 
-    if (!isVisible) {
-      const targetTop =
-        container.scrollTop + (elRect.top - containerRect.top) - 48;
-      container.scrollTo({
-        top: Math.max(0, targetTop),
-        behavior: 'smooth',
-      });
-    }
-  }, [activeBboxIds, shouldAutoScroll]);
+      const containerRect = container.getBoundingClientRect();
+      const elRect = el.getBoundingClientRect();
+      if (elRect.height === 0) return;
+
+      const isVisible =
+        elRect.top >= containerRect.top + 36 &&
+        elRect.bottom <= containerRect.bottom - 16;
+
+      if (!isVisible) {
+        const targetTop =
+          container.scrollTop + (elRect.top - containerRect.top) - 48;
+        container.scrollTo({
+          top: Math.max(0, targetTop),
+          behavior: 'smooth',
+        });
+      }
+    };
+
+    scrollToTarget();
+    const timer = window.setTimeout(scrollToTarget, 270);
+    return () => window.clearTimeout(timer);
+  }, [activeBboxIds, shouldAutoScroll, mobileExpanded]);
 
   const activeBoxes = doc.boundingBoxes.filter((b) =>
     activeBboxIds.includes(b.id)

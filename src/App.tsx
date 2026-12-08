@@ -69,7 +69,7 @@ export const App: React.FC = () => {
     [documents, activeDocId]
   );
 
-  // Cancel speech on doc/language change without resetting scroll position
+  // Cancel speech on doc/language/tab change without resetting scroll position
   useEffect(() => {
     if (speechSupported) {
       window.speechSynthesis.cancel();
@@ -80,7 +80,7 @@ export const App: React.FC = () => {
         window.speechSynthesis.cancel();
       }
     };
-  }, [activeDocId, language, speechSupported]);
+  }, [activeDocId, language, activeFilter, speechSupported]);
 
   const scrubResult = useMemo(
     () => (activeDoc ? scrubPiiLocally(activeDoc.rawText) : null),

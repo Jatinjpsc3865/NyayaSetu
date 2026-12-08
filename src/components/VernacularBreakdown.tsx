@@ -454,7 +454,7 @@ export const VernacularBreakdown: React.FC<VernacularBreakdownProps> = ({
             </div>
 
             <div
-              className="inline-flex items-center px-3 py-1.5 rounded-full border text-[13px] font-bold tabular-mono max-w-full truncate"
+              className="inline-flex items-center px-3 py-1.5 rounded-full border text-[13px] font-bold tabular-mono max-w-full leading-[1.65] break-words"
               style={{
                 backgroundColor: 'var(--warning-soft)',
                 borderColor: 'var(--warning-border)',

@@ -66,9 +66,9 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        {/* Right: Privacy Pill (text-only), Language Switcher, Icon-Only Utilities */}
+        {/* Right: Privacy Pill (sm+), Language Switcher, Icon-Only Utilities */}
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          <div className="relative" ref={popoverRef}>
+          <div className="relative hidden sm:block" ref={popoverRef}>
             <button
               type="button"
               onClick={() => setPopoverOpen((prev) => !prev)}

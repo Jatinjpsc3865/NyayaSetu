@@ -146,6 +146,32 @@
     outline: 2px solid #FFFFFF;
     outline-offset: 2px;
   }
+
+  /* Clean Low-Glare Custom Scrollbars */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: var(--border-strong);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: var(--ink-muted);
+  }
 }
 
 /* Soft Alabaster Stone Cards (Zero Blinding White Glare) */

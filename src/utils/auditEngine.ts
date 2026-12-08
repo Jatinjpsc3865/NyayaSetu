@@ -19,6 +19,13 @@ export function formatINR(amount: number | null | undefined): string {
  */
 export function normalizePdfText(rawText: string): string {
   let normalized = rawText
+    // Normalize non-breaking spaces and Unicode ligatures first
+    .replace(/\u00A0/g, ' ')
+    .replace(/\uFB00/g, 'ff')
+    .replace(/\uFB01/g, 'fi')
+    .replace(/\uFB02/g, 'fl')
+    .replace(/\uFB03/g, 'ffi')
+    .replace(/\uFB04/g, 'ffl')
     // Replace corrupted rupee glyphs / superscript ¹ / Rs. directly before digits with "INR "
     .replace(/[₹■□▪¹]\s*(?=\d)/g, 'INR ')
     .replace(/\bRs\.?\s*(?=\d)/gi, 'INR ')
@@ -75,15 +82,26 @@ export function computeGercTelescopicEnergy(units: number): number {
 
 export function parseFlexibleDate(dateStr?: string | null): Date | null {
   if (!dateStr) return null;
-  const cleaned = dateStr.trim().replace(/[./]+/g, '-');
+  const cleaned = dateStr.trim().replace(/,/g, '').replace(/[./]+/g, '-');
 
-  // Check DD-MM-YYYY or DD-MMM-YYYY
+  // Check DD-MM-YYYY
   const dmyNum = cleaned.match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/);
   if (dmyNum) {
     const dt = new Date(
       Number(dmyNum[3]),
       Number(dmyNum[2]) - 1,
       Number(dmyNum[1])
+    );
+    if (!Number.isNaN(dt.getTime())) return dt;
+  }
+
+  // Check YYYY-MM-DD
+  const ymdNum = cleaned.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (ymdNum) {
+    const dt = new Date(
+      Number(ymdNum[1]),
+      Number(ymdNum[2]) - 1,
+      Number(ymdNum[3])
     );
     if (!Number.isNaN(dt.getTime())) return dt;
   }
@@ -525,16 +543,28 @@ export function runDeterministicAudit(doc: SampleDocument): AuditResult {
         mr: 'उच्च-धोका फसवणूक (SCAM) आढळली',
       },
       headline: {
-        en: `Scam Alert: Do NOT Pay ${formatINR(entities.billedAmount)} or Use Unverified UPI`,
-        hi: `धोखाधड़ी चेतावनी: ${formatINR(entities.billedAmount)} का भुगतान न करें`,
-        gu: `છેતરપિંડી ચેતવણી: ${formatINR(entities.billedAmount)} ચૂકવશો નહીં`,
-        mr: `फसवणूक सूचना: ${formatINR(entities.billedAmount)} भरू नका`,
+        en:
+          entities.billedAmount !== null
+            ? `Scam Alert: Do NOT Pay ${formatINR(entities.billedAmount)} or Use Unverified UPI`
+            : 'Scam Alert: Do NOT Pay or Use Unverified UPI Links',
+        hi:
+          entities.billedAmount !== null
+            ? `धोखाधड़ी चेतावनी: ${formatINR(entities.billedAmount)} का भुगतान न करें`
+            : 'धोखाधड़ी चेतावनी: कोई भुगतान न करें',
+        gu:
+          entities.billedAmount !== null
+            ? `છેતરપિંડી ચેતવણી: ${formatINR(entities.billedAmount)} ચૂકવશો નહીં`
+            : 'છેતરપિંડી ચેતવણી: કોઈ ચુકવણી કરશો નહીં',
+        mr:
+          entities.billedAmount !== null
+            ? `फसवणूक सूचना: ${formatINR(entities.billedAmount)} भरू नका`
+            : 'फसवणूक सूचना: कोणतेही पेमेंट करू नका',
       },
       subheadline: {
         en: `Demanded: ${formatINR(entities.billedAmount)} vs Legitimate Fee: ₹0`,
-        hi: `मांगी राशि: ${formatINR(entities.billedAmount)} बनाम वैध शुल्क: ₹0`,
-        gu: `માંગેલ રકમ: ${formatINR(entities.billedAmount)} વિરુદ્ધ યોગ્ય: ₹0`,
-        mr: `मागितलेली रक्कम: ${formatINR(entities.billedAmount)} विरुद्ध योग्य: ₹0`,
+        hi: `मांगी राशि: ${entities.billedAmount !== null ? formatINR(entities.billedAmount) : 'दस्तावेज़ में निर्दिष्ट नहीं'} बनाम वैध शुल्क: ₹0`,
+        gu: `માંગેલ રકમ: ${entities.billedAmount !== null ? formatINR(entities.billedAmount) : 'દસ્તાવેજમાં ઉલ્લેખિત નથી'} વિરુદ્ધ યોગ્ય: ₹0`,
+        mr: `मागितलेली रक्कम: ${entities.billedAmount !== null ? formatINR(entities.billedAmount) : 'दस्तऐवजात नमूद नाही'} विरुद्ध योग्य: ₹0`,
       },
       billedAmount: entities.billedAmount,
       expectedAmount: 0,
@@ -835,21 +865,27 @@ export function runDeterministicAudit(doc: SampleDocument): AuditResult {
       hi:
         overchargeAmt != null && overchargeAmt > 0
           ? `अनुमानित ${formatINR(overchargeAmt)} अतिरिक्त वसूली${spikeMultiplier ? ` (${spikeMultiplier}x खपत उछाल)` : ''}`
-          : `निकाली गई कुल राशि: ${formatINR(billedAmt)}`,
+          : billedAmt !== null
+            ? `निकाली गई कुल राशि: ${formatINR(billedAmt)}`
+            : 'दस्तावेज़ विश्लेषित — निकाले गए विवरण देखें',
       gu:
         overchargeAmt != null && overchargeAmt > 0
           ? `અંદાજિત ${formatINR(overchargeAmt)} વધારાની વસૂલાત${spikeMultiplier ? ` (${spikeMultiplier}x વપરાશ ઉછાળો)` : ''}`
-          : `મેળવેલ કુલ રકમ: ${formatINR(billedAmt)}`,
+          : billedAmt !== null
+            ? `મેળવેલ કુલ રકમ: ${formatINR(billedAmt)}`
+            : 'દસ્તાવેજ ચકાસાયેલ — વિગતો જુઓ',
       mr:
         overchargeAmt != null && overchargeAmt > 0
           ? `अंदाजे ${formatINR(overchargeAmt)} जादा आकारणी${spikeMultiplier ? ` (${spikeMultiplier}x वापर वाढ)` : ''}`
-          : `काढलेली एकूण रक्कम: ${formatINR(billedAmt)}`,
+          : billedAmt !== null
+            ? `काढलेली एकूण रक्कम: ${formatINR(billedAmt)}`
+            : 'दस्तऐवज तपासलेला — तपशील पहा',
     },
     subheadline: {
       en: `Charged: ${formatINR(billedAmt)} · Expected: ${formatINR(expectedAmt)} · Discrepancy: ${formatINR(overchargeAmt)}`,
-      hi: `मांगी राशि: ${formatINR(billedAmt)} · अपेक्षित: ${formatINR(expectedAmt)} · अंतर: ${formatINR(overchargeAmt)}`,
-      gu: `વસૂલેલ: ${formatINR(billedAmt)} · અપેક્ષિત: ${formatINR(expectedAmt)} · તફાવત: ${formatINR(overchargeAmt)}`,
-      mr: `आकारलेले: ${formatINR(billedAmt)} · अपेक्षित: ${formatINR(expectedAmt)} · तफावत: ${formatINR(overchargeAmt)}`,
+      hi: `मांगी राशि: ${billedAmt !== null ? formatINR(billedAmt) : 'निर्दिष्ट नहीं'} · अपेक्षित: ${expectedAmt !== null ? formatINR(expectedAmt) : 'निर्दिष्ट नहीं'} · अंतर: ${overchargeAmt !== null ? formatINR(overchargeAmt) : 'निर्दिष्ट नहीं'}`,
+      gu: `વસૂલેલ: ${billedAmt !== null ? formatINR(billedAmt) : 'ઉલ્લેખિત નથી'} · અપેક્ષિત: ${expectedAmt !== null ? formatINR(expectedAmt) : 'ઉલ્લેખિત નથી'} · તફાવત: ${overchargeAmt !== null ? formatINR(overchargeAmt) : 'ઉલ્લેખિત નથી'}`,
+      mr: `आकारलेले: ${billedAmt !== null ? formatINR(billedAmt) : 'नमूद नाही'} · अपेक्षित: ${expectedAmt !== null ? formatINR(expectedAmt) : 'नमूद नाही'} · तफावत: ${overchargeAmt !== null ? formatINR(overchargeAmt) : 'नमूद नाही'}`,
     },
     billedAmount: billedAmt,
     expectedAmount: expectedAmt,

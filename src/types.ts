@@ -92,6 +92,10 @@ export interface DocumentEntity {
   expectedAmount: number | null;
   discrepancyAmount: number | null;
   currencySymbol: '₹';
+  meterNumber?: string | null;
+  sanctionedLoad?: string | null;
+  tariffCategory?: string | null;
+  arrears?: number | null;
   // Optional electricity metrics
   prevReading?: number | null;
   currReading?: number | null;
@@ -179,7 +183,18 @@ export interface SampleDocument {
 
 export interface PiiRedactionItem {
   token: string;
-  category: 'BANK_ACCOUNT' | 'PAN' | 'PHONE' | 'CONSUMER_ID' | 'EMAIL';
+  category:
+    | 'BANK_ACCOUNT'
+    | 'PAN'
+    | 'PHONE'
+    | 'CONSUMER_ID'
+    | 'EMAIL'
+    | 'NAME'
+    | 'METER_NO'
+    | 'AADHAAR'
+    | 'IFSC'
+    | 'UPI'
+    | 'ADDRESS';
   label: string;
   originalValue: string;
   startIndex: number;

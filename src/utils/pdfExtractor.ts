@@ -45,6 +45,16 @@ function clampPct(n: number): number {
   return Math.max(0, Math.min(100, Number(n.toFixed(2))));
 }
 
+function normalizeTextLigatures(str: string): string {
+  return str
+    .replace(/\u00A0/g, ' ')
+    .replace(/\uFB00/g, 'ff')
+    .replace(/\uFB01/g, 'fi')
+    .replace(/\uFB02/g, 'fl')
+    .replace(/\uFB03/g, 'ffi')
+    .replace(/\uFB04/g, 'ffl');
+}
+
 function normalizeRectToPct(
   x: number,
   y: number,
@@ -92,7 +102,9 @@ async function runTesseractOnCanvas(
   for (const block of blocks) {
     for (const para of block.paragraphs) {
       for (const line of para.lines) {
-        const cleanLine = line.text.replace(/\s+/g, ' ').trim();
+        const cleanLine = normalizeTextLigatures(line.text)
+          .replace(/\s+/g, ' ')
+          .trim();
         if (!cleanLine) continue;
 
         lineTexts.push(cleanLine);
@@ -111,7 +123,7 @@ async function runTesseractOnCanvas(
         });
 
         for (const word of line.words) {
-          const wText = word.text.trim();
+          const wText = normalizeTextLigatures(word.text).trim();
           if (!wText) continue;
           words.push({
             pageNumber,
@@ -132,7 +144,9 @@ async function runTesseractOnCanvas(
   }
 
   const finalText =
-    lineTexts.length > 0 ? lineTexts.join('\n') : result.data.text.trim();
+    lineTexts.length > 0
+      ? lineTexts.join('\n')
+      : normalizeTextLigatures(result.data.text).trim();
 
   return { text: finalText, rows, words };
 }
@@ -182,7 +196,7 @@ export async function extractPdfUniversal(
       const page = await pdf.getPage(pageNumber);
       const viewport = page.getViewport({ scale: 1 });
 
-      // Render every page onto an offscreen high-DPI canvas (scale: 2.0)
+      // Render every page onto an offscreen canvas (scale: 2.0 for preview; 2.5 if OCR needed)
       const renderViewport = page.getViewport({ scale: 2.0 });
       const canvas = document.createElement('canvas');
       canvas.width = Math.ceil(renderViewport.width);
@@ -207,6 +221,7 @@ export async function extractPdfUniversal(
         rawX: number;
         rawY: number;
         rawW: number;
+        fontHeight: number;
         topX: number;
         topY: number;
         topW: number;
@@ -217,25 +232,30 @@ export async function extractPdfUniversal(
       for (const raw of textContent.items) {
         if (!('str' in raw)) continue;
         const item = raw as RawPdfTextItem;
-        if (!item.str || !item.str.trim()) continue;
+        const normalizedStr = normalizeTextLigatures(item.str || '');
+        if (!normalizedStr.trim()) continue;
 
-        // Filter out rotated/diagonal watermark items
+        // Filter out diagonal/rotated watermark items while keeping horizontal headers
         if (
-          Math.abs(item.transform[1]) > 0.1 ||
-          Math.abs(item.transform[2]) > 0.1
+          Math.abs(item.transform[1]) > 0.12 ||
+          Math.abs(item.transform[2]) > 0.12
         ) {
           continue;
         }
 
         const tx = pdfjsLib.Util.transform(viewport.transform, item.transform);
         const fontHeight = Math.hypot(tx[2], tx[3]) || item.height || 11;
-        const rawW = Math.max(item.width, item.str.length * (fontHeight * 0.45));
+        const rawW =
+          item.width > 0
+            ? item.width
+            : normalizedStr.length * (fontHeight * 0.48);
 
         vectorTokens.push({
-          str: item.str,
+          str: normalizedStr,
           rawX: item.transform[4],
           rawY: item.transform[5],
           rawW,
+          fontHeight,
           topX: tx[4],
           topY: tx[5] - fontHeight,
           topW: rawW,
@@ -243,11 +263,12 @@ export async function extractPdfUniversal(
         });
       }
 
-      // Cluster remaining items into horizontal rows within Y ±4px
+      // Cluster remaining items into horizontal rows using adaptive Y tolerance (±4px or 0.45 * fontHeight)
       const clusters: { anchorY: number; items: VectorToken[] }[] = [];
       for (const tok of vectorTokens) {
+        const yTol = Math.max(4, 0.45 * tok.fontHeight);
         const target = clusters.find(
-          (c) => Math.abs(c.anchorY - tok.rawY) <= 4
+          (c) => Math.abs(c.anchorY - tok.rawY) <= yTol
         );
         if (target) {
           target.items.push(tok);
@@ -268,17 +289,30 @@ export async function extractPdfUniversal(
         cluster.items.sort((a, b) => a.rawX - b.rawX);
 
         let joinedText = '';
+        let lastToken: VectorToken | null = null;
         for (let i = 0; i < cluster.items.length; i++) {
           const curr = cluster.items[i];
           const trimmed = curr.str.trim();
           if (!trimmed) continue;
 
-          if (joinedText.length > 0) {
-            const prev = cluster.items[i - 1];
-            const gap = curr.rawX - (prev.rawX + prev.rawW);
-            joinedText += gap > 20 ? ' | ' : ' ';
+          if (lastToken !== null) {
+            const dx = curr.rawX - (lastToken.rawX + lastToken.rawW);
+            const prevCharW =
+              lastToken.rawW / Math.max(1, lastToken.str.trim().length);
+            const currCharW = curr.rawW / Math.max(1, trimmed.length);
+            const avgCharW = (prevCharW + currCharW) / 2 || curr.fontHeight * 0.48;
+
+            if (dx < 0.25 * avgCharW) {
+              // Kerning-split characters within the same word/number: join directly without space
+              joinedText += '';
+            } else if (dx <= 2.5 * avgCharW && dx <= 20) {
+              joinedText += ' ';
+            } else {
+              joinedText += ' | ';
+            }
           }
           joinedText += trimmed;
+          lastToken = curr;
 
           pageVectorWords.push({
             pageNumber,
@@ -321,17 +355,31 @@ export async function extractPdfUniversal(
 
       const pageVectorText = rowTexts.join('\n').trim();
 
-      // Stage 2: Automatic Scanned-PDF OCR Fallback when vector text < 50 chars
-      if (pageVectorText.length < 50) {
+      // Stage 2: Automatic Scanned-PDF OCR Fallback when vector text < 60 chars
+      if (pageVectorText.length < 60) {
         usedOcr = true;
         if (!ocrWorker) {
           ocrWorker = await createWorker('eng');
         }
+        const ocrViewport = page.getViewport({ scale: 2.5 });
+        const ocrCanvas = document.createElement('canvas');
+        ocrCanvas.width = Math.ceil(ocrViewport.width);
+        ocrCanvas.height = Math.ceil(ocrViewport.height);
+        const ocrCtx = ocrCanvas.getContext('2d');
+        if (!ocrCtx) {
+          throw new Error('Could not initialize high-DPI OCR canvas context.');
+        }
+        await page.render({
+          canvas: ocrCanvas,
+          canvasContext: ocrCtx,
+          viewport: ocrViewport,
+        }).promise;
+
         const ocr = await runTesseractOnCanvas(
           ocrWorker,
-          canvas,
-          canvas.width,
-          canvas.height,
+          ocrCanvas,
+          ocrCanvas.width,
+          ocrCanvas.height,
           pageNumber
         );
 
@@ -374,12 +422,19 @@ export async function extractPdfUniversal(
         ? 'client_ocr'
         : 'vector_pdf';
 
+  const fullText = pageTexts.join('\n\n').trim();
+  if (!fullText) {
+    throw new Error(
+      'No readable text or OCR content could be extracted from this PDF.'
+    );
+  }
+
   return {
     numPages: pdf.numPages,
     pages,
     rows: allRows,
     words: allWords,
-    fullText: pageTexts.join('\n\n').trim(),
+    fullText,
     extractionEngine,
   };
 }
@@ -396,31 +451,36 @@ export async function extractImageWithOcr(file: File): Promise<{
   imageUrl: string;
 }> {
   const imageUrl = URL.createObjectURL(file);
-  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const el = new Image();
-    el.onload = () => resolve(el);
-    el.onerror = () => reject(new Error('Could not decode uploaded image.'));
-    el.src = imageUrl;
-  });
-
-  const worker = await createWorker('eng');
   try {
-    const ocr = await runTesseractOnCanvas(
-      worker,
-      file,
-      img.naturalWidth || 800,
-      img.naturalHeight || 1060,
-      1
-    );
-    return {
-      text: ocr.text,
-      rows: ocr.rows,
-      words: ocr.words,
-      width: img.naturalWidth || 800,
-      height: img.naturalHeight || 1060,
-      imageUrl,
-    };
-  } finally {
-    await worker.terminate();
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Could not decode uploaded image.'));
+      el.src = imageUrl;
+    });
+
+    const worker = await createWorker('eng');
+    try {
+      const ocr = await runTesseractOnCanvas(
+        worker,
+        file,
+        img.naturalWidth || 800,
+        img.naturalHeight || 1060,
+        1
+      );
+      return {
+        text: ocr.text,
+        rows: ocr.rows,
+        words: ocr.words,
+        width: img.naturalWidth || 800,
+        height: img.naturalHeight || 1060,
+        imageUrl,
+      };
+    } finally {
+      await worker.terminate();
+    }
+  } catch (err) {
+    URL.revokeObjectURL(imageUrl);
+    throw err;
   }
 }

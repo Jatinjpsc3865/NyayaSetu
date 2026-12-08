@@ -18,6 +18,20 @@ const PII_RULES: PatternRule[] = [
     captureGroup: 1,
   },
   {
+    category: 'IFSC',
+    label: 'Bank IFSC Code',
+    tokenPrefix: 'IFSC',
+    regex: /\b([A-Z]{4}0[A-Z0-9]{6})\b/g,
+    captureGroup: 1,
+  },
+  {
+    category: 'AADHAAR',
+    label: 'Aadhaar Number',
+    tokenPrefix: 'AADHAAR',
+    regex: /\b([2-9][0-9]{3}[\s-]?[0-9]{4}[\s-]?[0-9]{4})\b/g,
+    captureGroup: 1,
+  },
+  {
     category: 'PHONE',
     label: 'Indian Mobile Number',
     tokenPrefix: 'PHONE',
@@ -25,11 +39,25 @@ const PII_RULES: PatternRule[] = [
     regex: /(?:\+91[\s-]?)?[6-9][0-9Xx]{4}[\s-]?[0-9Xx]{5}\b|\+91[\s-]?[0-9Xx]{2,5}[\s-]?[0-9Xx]{4,8}\b/g,
   },
   {
+    category: 'NAME',
+    label: 'Consumer / Account Holder Name',
+    tokenPrefix: 'NAME',
+    regex: /(?:Consumer\s*Name|Customer\s*Name|Account\s*Holder|Subscriber\s*Name|Name\s*of\s*Consumer)\s*[:#-]\s*([A-Za-z][A-Za-z.\s]{2,45}?)(?=\s*(?:\||\n|$|Consumer|Mobile|Account|Bill|Address|Ref))/gi,
+    captureGroup: 1,
+  },
+  {
     category: 'CONSUMER_ID',
-    label: 'Utility Consumer ID',
+    label: 'Utility Consumer / Customer ID',
     tokenPrefix: 'CONSUMER',
     // Supports numeric (4829104421) and alphanumeric IDs (TEST-482910, GJ-482910)
-    regex: /(?:Consumer\s*(?:No\.?|Number|ID)|Service\s*No\.?|CA\s*No\.?)\s*[:#-]?\s*([A-Z0-9][A-Z0-9-]{4,20})\b/gi,
+    regex: /(?:Consumer\s*(?:No\.?|Number|ID)|Customer\s*ID|Service\s*No\.?|CA\s*No\.?)\s*[:#-]?\s*([A-Z0-9][A-Z0-9-]{4,20})\b/gi,
+    captureGroup: 1,
+  },
+  {
+    category: 'METER_NO',
+    label: 'Utility Meter Number',
+    tokenPrefix: 'METER',
+    regex: /(?:Meter\s*(?:No\.?|Number|ID))\s*[:#-]?\s*([A-Z0-9][A-Z0-9-]{4,20})\b/gi,
     captureGroup: 1,
   },
   {
@@ -45,6 +73,20 @@ const PII_RULES: PatternRule[] = [
     label: 'Email Address',
     tokenPrefix: 'EMAIL',
     regex: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
+  },
+  {
+    category: 'UPI',
+    label: 'UPI ID',
+    tokenPrefix: 'UPI',
+    regex: /\b([a-z0-9._-]{3,}@(?:okicici|okhdfcbank|okaxis|oksbi|ybl|paytm|upi|ibl|axl|icici|sbi))\b/gi,
+    captureGroup: 1,
+  },
+  {
+    category: 'ADDRESS',
+    label: 'Street / PIN Address',
+    tokenPrefix: 'ADDR',
+    regex: /(?:Address|Residential\s*Address|Billing\s*Address)\s*[:#-]\s*([^\n|]{8,90})/gi,
+    captureGroup: 1,
   },
 ];
 
@@ -98,13 +140,18 @@ export function scrubPiiLocally(text: string): PiiScrubResult {
     }
   }
 
-  // Fallback check for standalone 11-16 digit bank account / Aadhaar numbers not already matched
+  // Fallback check for standalone 11-16 digit bank account / Aadhaar numbers (never match currency/kWh)
   const standaloneDigits = /\b([0-9]{11,16})\b/g;
   let digitMatch: RegExpExecArray | null;
   while ((digitMatch = standaloneDigits.exec(text)) !== null) {
     const value = digitMatch[1];
     const start = digitMatch.index;
     const end = start + value.length;
+    const trailing = text.slice(end, end + 8).toLowerCase();
+    const leading = text.slice(Math.max(0, start - 6), start).toLowerCase();
+    if (/^\s*(?:kwh|\.\d)/.test(trailing) || /(?:₹|inr|rs\.?)\s*$/.test(leading)) {
+      continue;
+    }
     const overlaps = candidates.some(
       (existing) => !(end <= existing.start || start >= existing.end)
     );
@@ -150,6 +197,12 @@ export function scrubPiiLocally(text: string): PiiScrubResult {
     PHONE: 0,
     CONSUMER_ID: 0,
     EMAIL: 0,
+    NAME: 0,
+    METER_NO: 0,
+    AADHAAR: 0,
+    IFSC: 0,
+    UPI: 0,
+    ADDRESS: 0,
   };
 
   // Deduplicate identical original values so the same value gets the same token

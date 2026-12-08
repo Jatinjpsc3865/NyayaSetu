@@ -146,7 +146,7 @@ export async function parseUploadedNoticeFile(
   // Label-anchored extractors (ZERO fake defaults; missing fields remain null)
   const consumerName = extractFirstMatch(
     normalizedText,
-    /(?:Consumer\s*Name|Customer\s*Name|Account\s*Holder|Name)\s*[:#-]\s*([A-Za-z][A-Za-z.\s]{2,45}?)(?=\s*(?:\||$|Consumer|Mobile|Account|Bill|Address|Ref))/im
+    /(?:Consumer\s*Name|Customer\s*Name|Account\s*Holder|Subscriber\s*Name|Name\s*of\s*Consumer|Name)\s*[:#-]\s*([A-Za-z][A-Za-z.\s]{2,45}?)(?=\s*(?:\||$|Consumer|Customer|Mobile|Account|Bill|Address|Ref))/im
   );
   const consumerNameRow = consumerName
     ? findRowForQuote(extractedRows, new RegExp(consumerName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'))
@@ -154,20 +154,33 @@ export async function parseUploadedNoticeFile(
 
   const consumerId = extractFirstMatch(
     normalizedText,
-    /(?:Consumer\s*(?:No\.?|Number|ID)|Service\s*No\.?|CA\s*No\.?)\s*[:#-]?\s*([A-Z0-9][A-Z0-9-]{4,22})\b/i
+    /(?:Consumer\s*(?:No\.?|Number|ID)|Customer\s*ID|Service\s*No\.?|CA\s*No\.?)\s*[:#-]?\s*([A-Z0-9][A-Z0-9-]{4,22})\b/i
   );
   const consumerIdRow = findRowForQuote(
     extractedRows,
-    /(?:Consumer\s*(?:No\.?|Number|ID)|Service\s*No\.?|CA\s*No\.?)/i
+    /(?:Consumer\s*(?:No\.?|Number|ID)|Customer\s*ID|Service\s*No\.?|CA\s*No\.?)/i
+  );
+
+  const meterNumber = extractFirstMatch(
+    normalizedText,
+    /(?:Meter\s*(?:No\.?|Number|ID))\s*[:#-]?\s*([A-Z0-9][A-Z0-9-]{4,20})\b/i
+  );
+  const sanctionedLoad = extractFirstMatch(
+    normalizedText,
+    /(?:Sanctioned\s*Load|Contract\s*Demand)\s*[:#-]?\s*([\d.]+\s*(?:kW|kVA|HP))/i
+  );
+  const tariffCategory = extractFirstMatch(
+    normalizedText,
+    /(?:Tariff\s*(?:Category|Code)?|Category)\s*[:#-]\s*([A-Z0-9][A-Z0-9\s-]{2,24})/i
   );
 
   const billNumber = extractFirstMatch(
     normalizedText,
-    /(?:Bill\s*(?:No\.?|Number|Ref(?:erence)?)|Invoice\s*No\.?|Ref(?:erence)?\s*No\.?)\s*[:#-]?\s*([A-Z0-9/_-]{4,32})/i
+    /(?:Bill\s*(?:No\.?|Number|Ref(?:erence)?)|Notice\s*No\.?|Invoice\s*No\.?|Ref(?:erence)?\s*No\.?)\s*[:#-]?\s*([A-Z0-9/_-]{4,32})/i
   );
   const billNoRow = findRowForQuote(
     extractedRows,
-    /(?:Bill\s*(?:No\.?|Number|Ref)|Invoice\s*No\.?|Ref(?:erence)?\s*No\.?)/i
+    /(?:Bill\s*(?:No\.?|Number|Ref)|Notice\s*No\.?|Invoice\s*No\.?|Ref(?:erence)?\s*No\.?)/i
   );
 
   const accountNumber =
@@ -214,10 +227,10 @@ export async function parseUploadedNoticeFile(
     /(?:Billing\s*(?:Cycle|Period)|Period)\s*[:#-]\s*([A-Za-z0-9\s–-]{4,32})/i
   );
 
-  // Billed units & Historical average
+  // Billed units & Historical average (supports comma-formatted kWh)
   const billedUnitsRaw = extractFirstMatch(
     normalizedText,
-    /(?:Billed\s*Units|Units\s*Consumed|Total\s*Units|Consumption)[^\d\n]{0,20}(\d+(?:\.\d+)?)\s*kWh/i
+    /(?:Billed\s*Units|Units\s*Consumed|Total\s*Units|Consumption)[^\d\n]{0,20}([\d,]+(?:\.\d+)?)\s*kWh/i
   );
   const prevReading = parseAmount(
     extractFirstMatch(normalizedText, /(?:Prev(?:ious)?\s*Reading)\s*[:#-]?\s*([0-9,]+)/i)
@@ -237,7 +250,7 @@ export async function parseUploadedNoticeFile(
 
   const histAvgUnitsRaw = extractFirstMatch(
     normalizedText,
-    /(?:Historical[^\n\d]{0,35}Average|6-Cycle\s*Average|Avg(?:erage)?\s*Units)[^\d\n]{0,20}(\d+(?:\.\d+)?)\s*kWh/i
+    /(?:Historical[^\n\d]{0,35}Average|6-(?:Cycle|Month)\s*Average|Avg(?:erage)?\s*Units)[^\d\n]{0,20}([\d,]+(?:\.\d+)?)\s*kWh/i
   );
   const historicalAvgUnits = parseAmount(histAvgUnitsRaw);
   const histAvgRow = findRowForQuote(
@@ -285,6 +298,13 @@ export async function parseUploadedNoticeFile(
     )
   );
 
+  const arrears = parseAmount(
+    extractFirstMatch(
+      normalizedText,
+      /(?:Arrears|Previous\s*Balance)[^\d\n]{0,25}(?:INR\s*)?([\d,]+(?:\.\d{2})?)/i
+    )
+  );
+
   const unauthorizedSurcharge = parseAmount(
     extractFirstMatch(
       normalizedText,
@@ -319,6 +339,7 @@ export async function parseUploadedNoticeFile(
     fixedCharge,
     fppasCharge,
     electricityDuty,
+    arrears,
     unauthorizedSurcharge,
   ].filter((x): x is number => x !== null);
   const lineItemSum =
@@ -452,8 +473,9 @@ export async function parseUploadedNoticeFile(
   // Map redacted PII strings to real row bboxes for the Masked overlay toggle
   const pdfPiiMasks: PdfHighlightRect[] = [];
   for (const r of scrub.redactions) {
+    const compactVal = r.originalValue.replace(/\s+/g, ' ').trim();
     const matchedRow = extractedRows.find((row) =>
-      row.text.includes(r.originalValue)
+      row.text.replace(/\s+/g, ' ').includes(compactVal)
     );
     if (
       matchedRow &&
@@ -607,6 +629,10 @@ export async function parseUploadedNoticeFile(
       accountNumber,
       panNumber,
       phoneNumber,
+      meterNumber,
+      sanctionedLoad,
+      tariffCategory,
+      arrears,
       referenceNumber: billNumber,
       billNumber,
       issuerName,
@@ -793,8 +819,12 @@ export async function parseUploadedNoticeFile(
         body: `Respected Sir/Madam,
 
 I am writing regarding the uploaded notice (${file.name}), ${letterRefLine}, ${letterConsumerLine}.
-${groundedFields.issueDate?.verified ? `Bill / Issue Date: ${issueDate}` : 'Bill / Issue Date: Not specified in document'}
-${groundedFields.dueDate?.verified ? `Due Date: ${dueDate}` : 'Due Date: Not specified in document'}
+- Bill / Issue Date: ${groundedFields.issueDate?.verified ? issueDate : NOT_SPECIFIED}
+- Due Date: ${groundedFields.dueDate?.verified ? dueDate : NOT_SPECIFIED}
+- Billed Amount: ${billedDisplay}
+- Undisputed Fair Amount: ${expectedDisplay}
+- Overcharge Discrepancy: ${discrepancyDisplay}
+- Statutory Basis: ${isScamText ? 'RBI KYC Master Direction & National Cyber Crime Helpline 1930' : 'GERC Electricity Supply Code / Electricity Act 2003 Sec. 42(5) & Consumer Protection Act 2019'}
 
 Verified Audit Findings (Grounded in Source Document):
 ${verifiedFindingsParagraphs.length > 0 ? verifiedFindingsParagraphs.join('\n') : `- Disputed Demand: ${billedDisplay} vs Expected Baseline: ${expectedDisplay}.`}
