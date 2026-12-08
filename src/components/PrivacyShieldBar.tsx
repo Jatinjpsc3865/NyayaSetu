@@ -1,14 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowRight, Lock, ShieldCheck, X } from 'lucide-react';
+import { ArrowRight, X } from 'lucide-react';
 import { LanguageCode, PiiScrubResult } from '../types';
 import { UI_LABELS } from '../utils/i18n';
 
 interface PrivacyShieldBarProps {
+  docId: string;
   scrubResult: PiiScrubResult;
   language: LanguageCode;
 }
 
 export const PrivacyShieldBar: React.FC<PrivacyShieldBarProps> = ({
+  docId,
   scrubResult,
   language,
 }) => {
@@ -30,22 +32,24 @@ export const PrivacyShieldBar: React.FC<PrivacyShieldBarProps> = ({
 
   return (
     <>
-      {/* Thin Privacy Status Line */}
       <div
-        className="px-4 py-2 rounded-xl border flex items-center justify-between gap-3 text-[13px]"
-        style={{
-          backgroundColor: 'var(--bg-surface)',
-          borderColor: 'var(--border-subtle)',
-        }}
+        className="civic-card px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-[13px] ui-entrance-up"
+        style={{ '--entrance-delay': '120ms' } as React.CSSProperties}
       >
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span
-            className="w-2 h-2 rounded-full shrink-0"
-            style={{ backgroundColor: 'var(--success)' }}
-            aria-hidden="true"
-          />
+            className="inline-flex items-center px-3 py-1 rounded-full text-[13px] font-semibold border shrink-0 whitespace-nowrap ui-live-pulse"
+            style={{
+              backgroundColor: 'var(--bg-subtle)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-primary)',
+            }}
+          >
+            {labels.privacyShieldActive}
+          </span>
+
           <span
-            className="font-medium truncate"
+            className="font-medium tabular-mono"
             style={{ color: 'var(--text-secondary)' }}
           >
             <strong style={{ color: 'var(--text-primary)' }}>
@@ -53,15 +57,39 @@ export const PrivacyShieldBar: React.FC<PrivacyShieldBarProps> = ({
             </strong>{' '}
             {labels.redactionsCount}
           </span>
+
+          {uniqueRedactions.length > 0 && (
+            <div
+              key={docId}
+              className="hidden md:flex flex-wrap items-center gap-2 min-w-0"
+            >
+              {uniqueRedactions.map((item, idx) => (
+                <span
+                  key={item.token}
+                  title={item.token}
+                  style={
+                    {
+                      '--flip-delay': `${idx * 35}ms`,
+                      backgroundColor: 'var(--bg-subtle)',
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-secondary)',
+                    } as React.CSSProperties
+                  }
+                  className="pii-flip-3d inline-flex items-center px-2.5 py-0.5 rounded-md border text-[12px] tabular-mono font-bold max-w-[180px] truncate"
+                >
+                  {item.token}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
         <button
           type="button"
           onClick={() => setDrawerOpen(true)}
-          className="text-[13px] font-semibold underline underline-offset-4 shrink-0 transition-opacity hover:opacity-80"
-          style={{ color: 'var(--brand-text)' }}
+          className="px-2 py-1 rounded-md text-[13px] font-semibold underline underline-offset-4 shrink-0 text-[var(--text-primary)] hover:bg-[var(--bg-hover)] ui-transition active:scale-[0.98]"
         >
-          {labels.inspectLink}
+          {labels.inspectPayloadBtn}
         </button>
       </div>
 
@@ -74,139 +102,144 @@ export const PrivacyShieldBar: React.FC<PrivacyShieldBarProps> = ({
           aria-label={labels.privacyShieldActive}
         >
           <div
-            className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs"
+            className="fixed inset-0 bg-zinc-950/55 modal-backdrop-enter"
             onClick={() => setDrawerOpen(false)}
           />
 
           <aside
-            className="relative z-10 w-full max-w-2xl h-full overflow-y-auto border-l p-5 sm:p-6 space-y-5 animate-tab-enter"
+            className="relative z-10 w-full max-w-2xl h-full overflow-y-auto border-l p-5 sm:p-6 space-y-5 drawer-slide-enter"
             style={{
-              backgroundColor: 'var(--bg-surface)',
+              backgroundColor: 'var(--bg-surface-solid)',
               borderColor: 'var(--border-subtle)',
-              boxShadow: 'var(--shadow-elevated)',
             }}
           >
             <div
-              className="flex items-center justify-between pb-4 border-b"
+              className="flex items-center justify-between gap-3 pb-4 border-b"
               style={{ borderColor: 'var(--border-subtle)' }}
             >
-              <div className="flex items-center gap-2.5">
-                <ShieldCheck
-                  className="w-5 h-5"
-                  style={{ color: 'var(--success)' }}
-                  aria-hidden="true"
-                />
-                <h2
-                  className="text-[20px] font-bold"
-                  style={{ color: 'var(--text-primary)' }}
-                >
-                  {labels.privacyShieldActive}
-                </h2>
-              </div>
+              <h2
+                className="text-[20px] font-bold truncate min-w-0"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                {labels.privacyShieldActive}
+              </h2>
               <button
                 type="button"
                 onClick={() => setDrawerOpen(false)}
                 aria-label={labels.closeBtn}
-                className="p-2 rounded-xl border transition-colors"
-                style={{
-                  backgroundColor: 'var(--bg-subtle)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-secondary)',
-                }}
+                className="p-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] ui-transition ui-btn-hover active:scale-[0.98] shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Masked Token List */}
-            <div className="space-y-2">
+            <div className="space-y-3">
               <div
-                className="text-[13px] font-semibold uppercase tracking-wider"
+                className="text-[13px] font-bold uppercase tracking-wider tabular-mono"
                 style={{ color: 'var(--text-muted)' }}
               >
                 {uniqueRedactions.length} {labels.redactionsCount}
               </div>
-              <div className="flex flex-wrap gap-2">
-                {uniqueRedactions.map((item) => (
-                  <span
-                    key={item.token}
-                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-[13px] font-mono"
-                    style={{
-                      backgroundColor: 'var(--bg-subtle)',
-                      borderColor: 'var(--border-subtle)',
-                      color: 'var(--text-primary)',
-                    }}
-                  >
-                    <span className="line-through opacity-60">
-                      {item.originalValue}
-                    </span>
-                    <ArrowRight
-                      className="w-3.5 h-3.5"
-                      style={{ color: 'var(--success)' }}
-                      aria-hidden="true"
-                    />
+              {uniqueRedactions.length === 0 ? (
+                <div
+                  className="rounded-lg border p-4 text-[14px] leading-relaxed"
+                  style={{
+                    backgroundColor: 'var(--bg-subtle)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  No personal identifiers (phone numbers, PAN, consumer IDs, or bank account numbers) were detected in this document.
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {uniqueRedactions.map((item, idx) => (
                     <span
-                      className="font-bold"
-                      style={{ color: 'var(--success-text)' }}
+                      key={item.token}
+                      style={
+                        {
+                          '--flip-delay': `${idx * 35}ms`,
+                          backgroundColor: 'var(--bg-subtle)',
+                          borderColor: 'var(--border-subtle)',
+                          color: 'var(--text-primary)',
+                        } as React.CSSProperties
+                      }
+                      className="pii-flip-3d inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-[13px] tabular-mono max-w-full"
                     >
-                      {item.token}
+                      <span
+                        title={item.originalValue}
+                        className="line-through opacity-60 truncate max-w-[180px] sm:max-w-[260px]"
+                      >
+                        {item.originalValue}
+                      </span>
+                      <ArrowRight
+                        className="w-3.5 h-3.5 shrink-0"
+                        style={{ color: 'var(--text-muted)' }}
+                        aria-hidden="true"
+                      />
+                      <span
+                        title={item.token}
+                        className="font-bold truncate max-w-[140px]"
+                        style={{ color: 'var(--text-primary)' }}
+                      >
+                        {item.token}
+                      </span>
                     </span>
-                  </span>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
 
-            {/* Side-by-Side Original vs Scrubbed Payload */}
             <div className="grid grid-cols-1 gap-4">
               <div
-                className="rounded-xl border p-4 space-y-2"
+                className="rounded-lg border p-4 space-y-2"
                 style={{
                   backgroundColor: 'var(--warning-soft)',
                   borderColor: 'var(--warning-border)',
                 }}
               >
                 <div
-                  className="text-[13px] font-semibold flex items-center gap-1.5"
+                  className="text-[13px] font-semibold"
                   style={{ color: 'var(--warning-text)' }}
                 >
-                  <Lock className="w-4 h-4" aria-hidden="true" />
-                  <span>{labels.localOriginalTitle}</span>
+                  {labels.localOriginalTitle}
                 </div>
                 <pre
-                  className="text-[13px] font-mono whitespace-pre-wrap leading-relaxed p-3 rounded-lg border max-h-60 overflow-y-auto"
+                  className="text-[13px] tabular-mono whitespace-pre-wrap break-words leading-relaxed p-4 rounded border max-h-60 overflow-y-auto"
                   style={{
-                    backgroundColor: 'var(--bg-surface)',
+                    backgroundColor: 'var(--bg-surface-solid)',
                     borderColor: 'var(--border-subtle)',
                     color: 'var(--text-primary)',
                   }}
                 >
-                  {scrubResult.originalText}
+                  {scrubResult.originalText.trim() ||
+                    'No readable text was extracted from this document.'}
                 </pre>
               </div>
 
               <div
-                className="rounded-xl border p-4 space-y-2"
+                className="rounded-lg border p-4 space-y-2"
                 style={{
-                  backgroundColor: 'var(--success-soft)',
-                  borderColor: 'var(--success-border)',
+                  backgroundColor: 'var(--bg-subtle)',
+                  borderColor: 'var(--border-subtle)',
                 }}
               >
                 <div
-                  className="text-[13px] font-semibold flex items-center gap-1.5"
-                  style={{ color: 'var(--success-text)' }}
+                  className="text-[13px] font-semibold"
+                  style={{ color: 'var(--text-primary)' }}
                 >
-                  <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-                  <span>{labels.scrubbedCloudTitle}</span>
+                  {labels.scrubbedCloudTitle}
                 </div>
                 <pre
-                  className="text-[13px] font-mono whitespace-pre-wrap leading-relaxed p-3 rounded-lg border max-h-60 overflow-y-auto"
+                  className="text-[13px] tabular-mono whitespace-pre-wrap break-words leading-relaxed p-4 rounded border max-h-60 overflow-y-auto"
                   style={{
-                    backgroundColor: 'var(--bg-surface)',
+                    backgroundColor: 'var(--bg-surface-solid)',
                     borderColor: 'var(--border-subtle)',
                     color: 'var(--text-primary)',
                   }}
                 >
-                  {scrubResult.scrubbedText}
+                  {scrubResult.scrubbedText.trim() ||
+                    'No scrubbed text is available yet.'}
                 </pre>
               </div>
             </div>

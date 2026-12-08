@@ -133,7 +133,7 @@ export const FacsimileDocument: React.FC<FacsimileDocumentProps> = ({
         <rect x="28" y="28" width="744" height="118" rx="6" fill="#0F172A" />
         <circle cx="82" cy="87" r="32" fill="#1E293B" stroke="#38BDF8" strokeWidth="2.5" />
         <path d="M84 65 L69 90 H82 L78 109 L96 83 H83 Z" fill="#FBBF24" />
-        <text x="132" y="66" fill="#FFFFFF" fontSize="20" fontWeight="800" fontFamily="Inter, sans-serif">
+        <text x="128" y="66" fill="#FFFFFF" fontSize="16.5" fontWeight="800" fontFamily="Inter, sans-serif">
           DAKSHIN GUJARAT VIJ COMPANY LIMITED (DGVCL)
         </text>
         <text x="132" y="92" fill="#94A3B8" fontSize="13.5" fontWeight="600" fontFamily="Inter, sans-serif">

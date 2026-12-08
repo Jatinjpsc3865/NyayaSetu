@@ -1,16 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  CheckCircle2,
-  Lock,
-  Moon,
-  Scale,
-  ShieldCheck,
-  Sun,
-  WifiOff,
-  X,
-} from 'lucide-react';
+import { Moon, Scale, Sun, WifiOff, X } from 'lucide-react';
 import { LanguageCode } from '../types';
 import { LANGUAGES, UI_LABELS } from '../utils/i18n';
+import { useMorphingIndicator } from '../utils/motion';
 
 interface HeaderProps {
   language: LanguageCode;
@@ -28,6 +20,7 @@ export const Header: React.FC<HeaderProps> = ({
   const labels = UI_LABELS[language];
   const [popoverOpen, setPopoverOpen] = useState(false);
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  const langMorph = useMorphingIndicator(language);
 
   useEffect(() => {
     if (!popoverOpen) return;
@@ -51,41 +44,30 @@ export const Header: React.FC<HeaderProps> = ({
   }, [popoverOpen]);
 
   return (
-    <header
-      className="sticky top-0 z-40 border-b transition-colors duration-150 backdrop-blur-md"
-      style={{
-        backgroundColor: 'color-mix(in srgb, var(--bg-surface) 92%, transparent)',
-        borderColor: 'var(--border-subtle)',
-      }}
-    >
-      <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
-        {/* Left: Logo + Brand Name */}
+    <header className="sticky top-0 z-40 forest-header text-white border-b curtain-reveal">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+          {/* Left: Brand Logo & Title */}
         <div className="flex items-center gap-3 min-w-0">
-          <div
-            className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-white shadow-sm"
-            style={{ backgroundColor: 'var(--brand-primary)' }}
-          >
+          <div className="w-9 h-9 rounded-lg bg-zinc-800 border border-zinc-700 flex items-center justify-center shrink-0 text-zinc-100">
             <Scale className="w-5 h-5" aria-hidden="true" />
           </div>
           <div className="min-w-0">
-            <span
-              className="text-[20px] font-bold tracking-tight block leading-none"
-              style={{ color: 'var(--text-primary)' }}
-            >
-              NyayaSetu
-            </span>
-            <span
-              className="hidden sm:block text-[13px] mt-1 truncate"
-              style={{ color: 'var(--text-muted)' }}
-            >
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="font-display text-[20px] font-bold tracking-[-0.02em] text-white leading-none shrink-0">
+                NyayaSetu
+              </span>
+              <span className="hidden lg:inline-flex items-center px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 text-[12px] font-medium border border-zinc-700 truncate">
+                Bill &amp; Notice Forensics
+              </span>
+            </div>
+            <span className="hidden sm:block text-[13px] text-zinc-400 mt-1 truncate">
               {labels.tagline}
             </span>
           </div>
         </div>
 
-        {/* Right: Privacy-first popover chip, Language segmented control, Offline icon, Dark mode */}
+        {/* Right: Privacy Pill (text-only), Language Switcher, Icon-Only Utilities */}
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          {/* Single Privacy-first chip with Popover */}
           <div className="relative" ref={popoverRef}>
             <button
               type="button"
@@ -93,31 +75,26 @@ export const Header: React.FC<HeaderProps> = ({
               aria-expanded={popoverOpen}
               aria-haspopup="dialog"
               title={labels.privacyPopoverTitle}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[13px] font-semibold border transition-colors duration-150"
-              style={{
-                backgroundColor: 'var(--success-soft)',
-                borderColor: 'var(--success-border)',
-                color: 'var(--success-text)',
-              }}
+              className="inline-flex items-center gap-2 h-9 px-3 rounded-full text-[13px] font-semibold bg-emerald-950/60 hover:bg-emerald-900/70 text-emerald-300 border border-emerald-500/40 ui-transition ui-btn-hover active:scale-[0.97]"
+              style={{ boxShadow: '0 0 14px rgba(16, 185, 129, 0.2)' }}
             >
-              <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span className="hidden md:inline">{labels.privacyFirstChip}</span>
+              <span
+                className="w-2 h-2 rounded-full bg-[#10B981] ui-live-pulse shrink-0"
+                style={{ boxShadow: '0 0 8px #10B981' }}
+                aria-hidden="true"
+              />
+              <span className="whitespace-nowrap">{labels.privacyFirstChip}</span>
             </button>
 
             {popoverOpen && (
               <div
                 role="dialog"
                 aria-label={labels.privacyPopoverTitle}
-                className="absolute right-0 mt-2 w-80 rounded-2xl border p-4 z-50 animate-tab-enter"
-                style={{
-                  backgroundColor: 'var(--bg-surface)',
-                  borderColor: 'var(--border-subtle)',
-                  boxShadow: 'var(--shadow-elevated)',
-                }}
+                className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] civic-card-elevated p-4 z-50"
               >
-                <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center justify-between gap-2 mb-3">
                   <h3
-                    className="text-[14px] font-bold"
+                    className="text-[15px] font-bold truncate"
                     style={{ color: 'var(--text-primary)' }}
                   >
                     {labels.privacyPopoverTitle}
@@ -126,109 +103,80 @@ export const Header: React.FC<HeaderProps> = ({
                     type="button"
                     onClick={() => setPopoverOpen(false)}
                     aria-label={labels.closeBtn}
-                    className="p-1 rounded-lg hover:opacity-80"
-                    style={{ color: 'var(--text-muted)' }}
+                    className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] ui-transition active:scale-[0.98] shrink-0"
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
-                <ul className="space-y-2.5 text-[13px]">
-                  <li className="flex items-start gap-2.5">
-                    <Lock
-                      className="w-4 h-4 shrink-0 mt-0.5"
-                      style={{ color: 'var(--success)' }}
-                    />
-                    <span style={{ color: 'var(--text-secondary)' }}>
-                      {labels.pillPii}
-                    </span>
-                  </li>
-                  <li className="flex items-start gap-2.5">
-                    <CheckCircle2
-                      className="w-4 h-4 shrink-0 mt-0.5"
-                      style={{ color: 'var(--success)' }}
-                    />
-                    <span style={{ color: 'var(--text-secondary)' }}>
-                      {labels.pillGrounding}
-                    </span>
-                  </li>
-                  <li className="flex items-start gap-2.5">
-                    <WifiOff
-                      className="w-4 h-4 shrink-0 mt-0.5"
-                      style={{ color: 'var(--success)' }}
-                    />
-                    <span style={{ color: 'var(--text-secondary)' }}>
-                      {labels.pillOffline}
-                    </span>
-                  </li>
+                <ul
+                  className="space-y-2 text-[14px] list-disc pl-4"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  <li>{labels.pillPii}</li>
+                  <li>{labels.pillGrounding}</li>
+                  <li>{labels.pillOffline}</li>
                 </ul>
               </div>
             )}
           </div>
 
-          {/* Language Segmented Control */}
+          {/* Language Switcher with Layout-Morphing Pill */}
           <div
+            ref={langMorph.containerRef}
             role="group"
             aria-label="Language selector"
-            className="inline-flex items-center p-1 rounded-xl border"
-            style={{
-              backgroundColor: 'var(--bg-subtle)',
-              borderColor: 'var(--border-subtle)',
-            }}
+            className="relative grid grid-cols-4 h-9 p-1 rounded-lg bg-zinc-800 border border-zinc-700"
           >
+            <div
+              aria-hidden="true"
+              className="absolute top-1 bottom-1 left-0 w-full rounded-md bg-white pointer-events-none"
+              style={{
+                transformOrigin: 'left center',
+                transform: langMorph.pillStyle.ready
+                  ? `translateX(${langMorph.pillStyle.x}px) scaleX(${langMorph.pillStyle.scaleX})`
+                  : 'translateX(4px) scaleX(0.24)',
+                transition: 'transform 220ms var(--ease-spring)',
+              }}
+            />
             {LANGUAGES.map((lang) => {
               const active = language === lang.code;
               return (
                 <button
                   key={lang.code}
+                  ref={langMorph.registerItem(lang.code)}
                   type="button"
                   onClick={() => onLanguageChange(lang.code)}
                   aria-pressed={active}
                   title={lang.nativeName}
-                  className="px-2.5 py-1 rounded-lg text-[13px] font-semibold transition-all duration-150"
-                  style={
+                  className={`relative z-10 px-2.5 xl:px-3 rounded-md text-[13px] font-semibold ui-transition whitespace-nowrap text-center flex items-center justify-center active:scale-[0.98] ${
                     active
-                      ? {
-                          backgroundColor: 'var(--bg-surface)',
-                          color: 'var(--text-primary)',
-                          boxShadow: 'var(--shadow-card)',
-                        }
-                      : {
-                          color: 'var(--text-muted)',
-                        }
-                  }
+                      ? 'text-zinc-900'
+                      : 'text-zinc-300 hover:text-white hover:bg-zinc-700/60'
+                  }`}
                 >
-                  {lang.shortLabel}
+                  <span className="xl:hidden">{lang.shortLabel}</span>
+                  <span className="hidden xl:inline">{lang.nativeName}</span>
                 </button>
               );
             })}
           </div>
 
-          {/* Offline Ready Icon Indicator */}
+          {/* Icon-only Offline Ready Indicator */}
           <span
             title={labels.offlineReadyTooltip}
             aria-label={labels.offlineReadyTooltip}
-            className="hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-xl border"
-            style={{
-              backgroundColor: 'var(--bg-subtle)',
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--success)',
-            }}
+            className="hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-lg bg-zinc-800 border border-zinc-700 text-zinc-300 ui-live-pulse"
           >
             <WifiOff className="w-4 h-4" aria-hidden="true" />
           </span>
 
-          {/* Dark Mode Toggle */}
+          {/* Icon-only Dark Mode Toggle */}
           <button
             type="button"
             onClick={onToggleDark}
             aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
             title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-            className="inline-flex items-center justify-center w-9 h-9 rounded-xl border transition-colors duration-150"
-            style={{
-              backgroundColor: 'var(--bg-subtle)',
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--text-secondary)',
-            }}
+            className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-zinc-800 border border-zinc-700 text-zinc-300 hover:text-white hover:bg-zinc-700 ui-transition ui-btn-hover active:scale-[0.98]"
           >
             {isDark ? (
               <Sun className="w-4 h-4" aria-hidden="true" />

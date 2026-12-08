@@ -1,20 +1,22 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { FileCheck2, FileText, Pause, Play, Volume2 } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { FileText } from 'lucide-react';
 import { AuditVerdictBanner } from './components/AuditVerdictBanner';
+import { AuroraBackdrop } from './components/AuroraBackdrop';
 import { DisputeLetterModal } from './components/DisputeLetterModal';
 import { DocumentViewer } from './components/DocumentViewer';
 import { Header } from './components/Header';
 import { PrivacyShieldBar } from './components/PrivacyShieldBar';
-import { ProgressStepper } from './components/ProgressStepper';
 import { SampleSelectorBar } from './components/SampleSelectorBar';
+import { SvgTetherOverlay } from './components/SvgTetherOverlay';
 import {
-  AnalysisTabId,
+  AuditSectionFilterId,
   VernacularBreakdown,
 } from './components/VernacularBreakdown';
 import { SAMPLE_DOCUMENTS } from './data/samples';
 import { LanguageCode, SampleDocument } from './types';
 import { runDeterministicAudit } from './utils/auditEngine';
 import { LANGUAGES, UI_LABELS } from './utils/i18n';
+import { useScrollReveal } from './utils/motion';
 import { parseUploadedNoticeFile } from './utils/ocrFallback';
 import { scrubPiiLocally } from './utils/piiScrubber';
 
@@ -26,27 +28,29 @@ export const App: React.FC = () => {
   const [language, setLanguage] = useState<LanguageCode>('en');
   const [isDark, setIsDark] = useState(false);
 
-  const [isInputExpanded, setIsInputExpanded] = useState(false);
   const [isDecoding, setIsDecoding] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [activeFilter, setActiveFilter] = useState<AuditSectionFilterId>('all');
 
-  const [activeTab, setActiveTab] = useState<AnalysisTabId>('summary');
   const [checkedStepsByDoc, setCheckedStepsByDoc] = useState<
     Record<string, Record<number, boolean>>
   >({});
 
   const [activeBboxIds, setActiveBboxIds] = useState<string[]>([]);
   const [shouldAutoScroll, setShouldAutoScroll] = useState(false);
+  const [tetherSourceEl, setTetherSourceEl] = useState<HTMLElement | null>(null);
+  const boxRefsMap = useRef<Record<string, HTMLElement | null>>({});
+
   const [mobileDocExpanded, setMobileDocExpanded] = useState(false);
   const [isLetterModalOpen, setIsLetterModalOpen] = useState(false);
 
-  // Shared Speech Synthesis state for Verdict Hero + Sticky Mobile Action Bar
   const [speechState, setSpeechState] = useState<'idle' | 'playing' | 'paused'>(
     'idle'
   );
   const speechSupported =
     typeof window !== 'undefined' && 'speechSynthesis' in window;
+  const footerReveal = useScrollReveal<HTMLElement>();
 
   useEffect(() => {
     const root = document.documentElement;
@@ -65,7 +69,7 @@ export const App: React.FC = () => {
     [documents, activeDocId]
   );
 
-  // Stop speech when document or language changes (never touches scroll position)
+  // Cancel speech on doc/language change without resetting scroll position
   useEffect(() => {
     if (speechSupported) {
       window.speechSynthesis.cancel();
@@ -78,13 +82,11 @@ export const App: React.FC = () => {
     };
   }, [activeDocId, language, speechSupported]);
 
-  // Module A: Real-time client-side PII masking
   const scrubResult = useMemo(
     () => (activeDoc ? scrubPiiLocally(activeDoc.rawText) : null),
     [activeDoc]
   );
 
-  // Module C: Deterministic math & regulatory "trap" audit
   const auditResult = useMemo(
     () => (activeDoc ? runDeterministicAudit(activeDoc) : null),
     [activeDoc]
@@ -141,14 +143,14 @@ export const App: React.FC = () => {
   const triggerDecodeTransition = (nextDocId: string) => {
     setUploadError(null);
     setActiveDocId(nextDocId);
-    setIsInputExpanded(false);
+    setActiveFilter('all');
     setActiveBboxIds([]);
+    setTetherSourceEl(null);
     setShouldAutoScroll(false);
-    setActiveTab('summary');
     setIsDecoding(true);
     window.setTimeout(() => {
       setIsDecoding(false);
-    }, 220);
+    }, 140);
   };
 
   const handleSelectSample = (doc: SampleDocument) => {
@@ -174,10 +176,10 @@ export const App: React.FC = () => {
         return [...base, parsedDoc];
       });
       setActiveDocId(parsedDoc.id);
-      setIsInputExpanded(false);
+      setActiveFilter('all');
       setActiveBboxIds([]);
+      setTetherSourceEl(null);
       setShouldAutoScroll(false);
-      setActiveTab('summary');
     } catch (err) {
       setUploadError(
         err instanceof Error && err.message
@@ -186,43 +188,50 @@ export const App: React.FC = () => {
       );
     } finally {
       setIsUploading(false);
-      window.setTimeout(() => setIsDecoding(false), 200);
+      window.setTimeout(() => setIsDecoding(false), 140);
     }
   };
 
-  const handleClearNotice = () => {
-    setActiveDocId(null);
-    setIsInputExpanded(true);
-    setActiveBboxIds([]);
-    setUploadError(null);
-  };
-
-  const handleViewInDocument = (bboxIds: string[]) => {
-    setShouldAutoScroll(true);
+  const handleViewInDocument = (
+    bboxIds: string[],
+    autoScroll = true,
+    sourceEl?: HTMLElement | null
+  ) => {
+    setShouldAutoScroll(autoScroll);
     setActiveBboxIds(bboxIds);
-    setMobileDocExpanded(true);
+    if (sourceEl !== undefined) {
+      setTetherSourceEl(sourceEl);
+    }
+    if (autoScroll) {
+      setMobileDocExpanded(true);
+    }
   };
 
   const currentDocCheckedSteps = activeDoc
     ? checkedStepsByDoc[activeDoc.id] ?? {}
     : {};
 
-  const hasCheckedAnyStep = Object.values(currentDocCheckedSteps).some(Boolean);
-
-  // Progress Stepper: 1 Upload -> 2 Decode -> 3 Act
-  const currentStep: 1 | 2 | 3 =
-    !activeDoc || isInputExpanded
-      ? 1
-      : isLetterModalOpen || activeTab === 'nextSteps' || hasCheckedAnyStep
-        ? 3
-        : 2;
+  const primaryBoxId = activeBboxIds[0];
+  const tetherTargetEl = primaryBoxId
+    ? boxRefsMap.current[primaryBoxId] ?? null
+    : null;
 
   return (
     <div
-      className="min-h-screen flex flex-col"
-      style={{ backgroundColor: 'var(--bg-app)', color: 'var(--text-primary)' }}
+      className="relative min-h-screen flex flex-col"
+      style={{ color: 'var(--text-primary)' }}
     >
-      {/* A. Slim Sticky Header */}
+      {/* Multi-Layered Luminous Aurora & Architectural Topo-Grid Backdrop */}
+      <AuroraBackdrop />
+
+      {/* Flat SVG Tether Beam bridging split-screen gutter */}
+      <SvgTetherOverlay
+        sourceEl={tetherSourceEl}
+        targetEl={tetherTargetEl}
+        activeKey={`${activeDocId ?? 'none'}-${primaryBoxId ?? 'none'}`}
+      />
+
+      {/* Top Flat Charcoal Command Header */}
       <Header
         language={language}
         onLanguageChange={setLanguage}
@@ -230,98 +239,70 @@ export const App: React.FC = () => {
         onToggleDark={() => setIsDark((d) => !d)}
       />
 
-      {/* Main Content */}
-      <main className="flex-1 max-w-[1360px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-28 lg:pb-12 space-y-6">
-        {/* Progress Stepper */}
-        <ProgressStepper
-          currentStep={currentStep}
-          language={language}
-          onStepClick={(step) => {
-            if (step === 1) {
-              setIsInputExpanded(true);
-            } else if (step === 2 && activeDoc) {
-              setIsInputExpanded(false);
-              setActiveTab('summary');
-            } else if (step === 3 && activeDoc) {
-              setIsInputExpanded(false);
-              setActiveTab('nextSteps');
-            }
-          }}
-        />
-
-        {/* B. Collapsible Input Section */}
+      {/* Main 1440px Workspace */}
+      <main className="relative z-10 flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 pb-28 lg:pb-12 space-y-4">
         <SampleSelectorBar
           samples={documents}
           activeDoc={activeDoc}
           language={language}
-          isExpanded={isInputExpanded || !activeDoc}
-          onToggleExpand={setIsInputExpanded}
           onSelectSample={handleSelectSample}
-          onClearNotice={handleClearNotice}
           onFileUpload={handleFileUpload}
           isUploading={isUploading}
           uploadError={uploadError}
         />
 
-        {/* Loading Skeleton State */}
+        {activeDoc && scrubResult && (
+          <PrivacyShieldBar
+            docId={activeDoc.id}
+            scrubResult={scrubResult}
+            language={language}
+          />
+        )}
+
         {isDecoding && (
           <section
+            role="status"
+            aria-live="polite"
             aria-label="Decoding notice"
-            className="space-y-6 animate-pulse"
+            className="space-y-4"
           >
             <div
-              className="h-52 rounded-2xl border"
-              style={{
-                backgroundColor: 'var(--bg-surface)',
-                borderColor: 'var(--border-subtle)',
-              }}
-            />
+              className="civic-card px-4 py-3 text-[14px] font-semibold"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              Decoding and auditing document locally…
+            </div>
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <div
-                className="lg:col-span-6 h-96 rounded-2xl border"
-                style={{
-                  backgroundColor: 'var(--bg-surface)',
-                  borderColor: 'var(--border-subtle)',
-                }}
-              />
-              <div
-                className="lg:col-span-6 h-96 rounded-2xl border"
-                style={{
-                  backgroundColor: 'var(--bg-surface)',
-                  borderColor: 'var(--border-subtle)',
-                }}
-              />
+              <div className="lg:col-span-6 h-[560px] civic-card" />
+              <div className="lg:col-span-6 space-y-4">
+                <div className="h-52 civic-card" />
+                <div className="h-44 civic-card" />
+                <div className="h-44 civic-card" />
+              </div>
             </div>
           </section>
         )}
 
-        {/* Empty State */}
         {!isDecoding && !activeDoc && (
-          <section
-            className="rounded-2xl border p-10 text-center space-y-3"
-            style={{
-              backgroundColor: 'var(--bg-surface)',
-              borderColor: 'var(--border-subtle)',
-              boxShadow: 'var(--shadow-card)',
-            }}
-          >
+          <section className="civic-card p-10 text-center space-y-3">
             <div
-              className="w-12 h-12 rounded-2xl mx-auto flex items-center justify-center"
+              className="w-12 h-12 rounded-xl mx-auto flex items-center justify-center border"
               style={{
                 backgroundColor: 'var(--bg-subtle)',
+                borderColor: 'var(--border-subtle)',
                 color: 'var(--text-muted)',
               }}
             >
               <FileText className="w-6 h-6" aria-hidden="true" />
             </div>
             <h2
-              className="text-[20px] font-bold"
+              className="font-display text-[20px] font-bold"
               style={{ color: 'var(--text-primary)' }}
             >
               {labels.emptyStateTitle}
             </h2>
             <p
-              className="text-[15px] max-w-md mx-auto"
+              className="text-[15px] max-w-[65ch] mx-auto leading-[1.65]"
               style={{ color: 'var(--text-secondary)' }}
             >
               {labels.emptyStateSubtitle}
@@ -329,113 +310,126 @@ export const App: React.FC = () => {
           </section>
         )}
 
-        {/* Active Decoded Workspace */}
         {!isDecoding && activeDoc && auditResult && scrubResult && (
-          <>
-            {/* F. Thin Privacy Shield Line + Side Drawer */}
-            <PrivacyShieldBar scrubResult={scrubResult} language={language} />
-
-            {/* C. Verdict Hero Card */}
-            <AuditVerdictBanner
-              audit={auditResult}
-              language={language}
-              speechState={speechState}
-              speechSupported={speechSupported}
-              onToggleSpeech={handleToggleSpeech}
-              onStopSpeech={handleStopSpeech}
-              onOpenDisputeLetter={() => setIsLetterModalOpen(true)}
-            />
-
-            {/* D. Two-Column Desktop Workspace (Left: Document Viewer, Right: 5 Tabs) */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              {/* Left Column (Collapsible on mobile right under Verdict) */}
-              <div className="lg:col-span-6 lg:sticky lg:top-20">
-                <DocumentViewer
-                  doc={activeDoc}
-                  scrubbedText={scrubResult.scrubbedText}
-                  language={language}
-                  activeBboxIds={activeBboxIds}
-                  shouldAutoScroll={shouldAutoScroll}
-                  onSelectBbox={(id) => {
-                    setShouldAutoScroll(false);
-                    setActiveBboxIds(id ? [id] : []);
-                  }}
-                  mobileExpanded={mobileDocExpanded}
-                  onToggleMobileExpand={setMobileDocExpanded}
-                />
-              </div>
-
-              {/* Right Column: Tabbed Breakdown */}
-              <div className="lg:col-span-6">
-                <VernacularBreakdown
-                  doc={activeDoc}
-                  audit={auditResult}
-                  language={language}
-                  activeTab={activeTab}
-                  onTabChange={setActiveTab}
-                  checkedSteps={currentDocCheckedSteps}
-                  onToggleStep={(stepIdx) => {
-                    setCheckedStepsByDoc((prev) => ({
-                      ...prev,
-                      [activeDoc.id]: {
-                        ...(prev[activeDoc.id] ?? {}),
-                        [stepIdx]: !prev[activeDoc.id]?.[stepIdx],
-                      },
-                    }));
-                  }}
-                  onViewInDocument={handleViewInDocument}
-                />
-              </div>
+          <div
+            className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
+            style={{ perspective: '1200px' }}
+          >
+            <div className="lg:col-span-6 lg:sticky lg:top-20 spatial-enter-left">
+              <DocumentViewer
+                doc={activeDoc}
+                scrubbedText={scrubResult.scrubbedText}
+                language={language}
+                activeBboxIds={activeBboxIds}
+                shouldAutoScroll={shouldAutoScroll}
+                onRegisterBoxRef={(id, el) => {
+                  boxRefsMap.current[id] = el;
+                }}
+                onSelectBbox={(id) => {
+                  setShouldAutoScroll(false);
+                  setTetherSourceEl(null);
+                  setActiveBboxIds(id ? [id] : []);
+                }}
+                mobileExpanded={mobileDocExpanded}
+                onToggleMobileExpand={setMobileDocExpanded}
+              />
             </div>
-          </>
+
+            <div className="lg:col-span-6 space-y-4 spatial-enter-right">
+              <AuditVerdictBanner
+                docId={activeDoc.id}
+                audit={auditResult}
+                language={language}
+                speechState={speechState}
+                speechSupported={speechSupported}
+                onToggleSpeech={handleToggleSpeech}
+                onStopSpeech={handleStopSpeech}
+                onOpenDisputeLetter={() => setIsLetterModalOpen(true)}
+              />
+
+              <VernacularBreakdown
+                doc={activeDoc}
+                audit={auditResult}
+                language={language}
+                activeFilter={activeFilter}
+                onFilterChange={setActiveFilter}
+                activeBboxIds={activeBboxIds}
+                checkedSteps={currentDocCheckedSteps}
+                onToggleStep={(stepIdx) => {
+                  setCheckedStepsByDoc((prev) => ({
+                    ...prev,
+                    [activeDoc.id]: {
+                      ...(prev[activeDoc.id] ?? {}),
+                      [stepIdx]: !prev[activeDoc.id]?.[stepIdx],
+                    },
+                  }));
+                }}
+                onViewInDocument={handleViewInDocument}
+              />
+            </div>
+          </div>
         )}
+        {/* Grounded Legal & Contact Footer */}
+        <footer
+          ref={footerReveal.ref}
+          className={`pt-4 border-t flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[13px] ui-scroll-reveal ${
+            footerReveal.revealed ? 'is-revealed' : ''
+          }`}
+          style={{
+            borderColor: 'var(--border-subtle)',
+            color: 'var(--text-muted)',
+          }}
+        >
+          <p className="max-w-[65ch]">
+            Informational civic audit only — verify all amounts against your original bill before filing. Not formal legal advice.
+          </p>
+          <a
+            href="mailto:support@nyayasetu.in"
+            className="font-semibold underline underline-offset-4 hover:text-[var(--text-primary)] ui-input-transition shrink-0"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            Report an issue / Contact
+          </a>
+        </footer>
       </main>
 
       {/* Sticky Bottom Action Bar on Mobile (< lg) */}
       {activeDoc && !isDecoding && (
         <div
-          className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t px-4 py-3 flex items-center gap-2.5 backdrop-blur-md"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t px-4 py-3 flex items-center gap-3"
           style={{
-            backgroundColor: 'color-mix(in srgb, var(--bg-surface) 94%, transparent)',
+            backgroundColor: 'var(--bg-card)',
             borderColor: 'var(--border-subtle)',
-            boxShadow: 'var(--shadow-elevated)',
           }}
         >
           <button
             type="button"
             onClick={() => setIsLetterModalOpen(true)}
-            className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-[14px] font-semibold text-white"
-            style={{ backgroundColor: 'var(--brand-primary)' }}
+            className="flex-1 inline-flex items-center justify-center h-11 px-4 rounded-lg border border-transparent bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-[var(--brand-on)] text-[14px] font-bold ui-transition ui-btn-hover btn-specular active:scale-[0.98] truncate"
           >
-            <FileCheck2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span className="truncate">{labels.generateLetterBtn}</span>
+            {labels.generateLetterBtn}
           </button>
 
           <button
             type="button"
             disabled={!speechSupported}
+            title={
+              !speechSupported
+                ? 'Voice readout is not supported in this browser'
+                : undefined
+            }
             onClick={handleToggleSpeech}
-            aria-label={labels.listenBtn}
-            className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-[14px] font-semibold border shrink-0 disabled:opacity-50"
-            style={{
-              backgroundColor: 'var(--bg-surface)',
-              borderColor: 'var(--border-strong)',
-              color: 'var(--text-primary)',
-            }}
+            className={`inline-flex items-center justify-center h-11 px-4 rounded-lg text-[14px] font-semibold border shrink-0 ui-transition ui-btn-hover active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed ${
+              speechState === 'playing'
+                ? 'bg-[var(--brand)] border-transparent hover:bg-[var(--brand-hover)] text-[var(--brand-on)]'
+                : 'bg-[var(--bg-subtle)] border-[var(--border-strong)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)]'
+            }`}
           >
-            {speechState === 'playing' ? (
-              <Pause className="w-4 h-4" aria-hidden="true" />
-            ) : speechState === 'paused' ? (
-              <Play className="w-4 h-4" aria-hidden="true" />
-            ) : (
-              <Volume2 className="w-4 h-4" aria-hidden="true" />
-            )}
-            <span className="hidden sm:inline">{labels.listenBtn}</span>
+            {speechState === 'playing' ? labels.pauseBtn : labels.listenBtn}
           </button>
         </div>
       )}
 
-      {/* Formal Dispute Letter Modal */}
       {activeDoc && (
         <DisputeLetterModal
           doc={activeDoc}
